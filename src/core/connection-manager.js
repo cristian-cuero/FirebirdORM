@@ -14,14 +14,18 @@ export class ConnectionManager {
    * @param {string} config.password
    * @param {number} [config.max=10] - Tamaño máximo del pool de conexiones
    * @param {number} [config.min=0] - Tamaño mínimo del pool (reservado para futuras expansiones)
+   * @param {boolean} [config.cacheStatements=true] - Habilitar cache de Prepared Statements
+   * @param {number} [config.maxCacheSize=100] - Máximo statements cacheados por conexión
    */
   constructor(config) {
     this.config = {
       max: 10,
       min: 0,
+      cacheStatements: true,
+      maxCacheSize: 100,
       ...config
     };
-    this.adapter = new NodeFirebirdAdapter();
+    this.adapter = new NodeFirebirdAdapter(this.config);
     this.pool = null;
     this._initialized = false;
   }

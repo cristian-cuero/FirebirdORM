@@ -13,10 +13,11 @@ describe('Verification Phase 4 - Associations', () => {
     // 2. Definir la relación
     User.hasMany(Post, { foreignKey: 'userId' });
 
-    // 3. Verificar que la asociación quedó registrada
-    expect(User.associations['Post']).toBeDefined();
-    expect(User.associations['Post']).toBeInstanceOf(HasMany);
-    expect(User.associations['Post'].foreignKey).toBe('userId');
+    // 3. Verificar que la asociación quedó registrada (usando alias 'posts' por defecto)
+    const assoc = User.associations.get('posts');
+    expect(assoc).toBeDefined();
+    expect(assoc).toBeInstanceOf(HasMany);
+    expect(assoc.foreignKey).toBe('userId');
   });
 
   test('Debe usar una clave foránea por defecto si no se especifica', () => {
@@ -25,6 +26,7 @@ describe('Verification Phase 4 - Associations', () => {
 
     Author.hasMany(Book); // FK por defecto debería ser 'authorId'
 
-    expect(Author.associations['Book'].foreignKey).toBe('authorId');
+    const assoc = Author.associations.get('books');
+    expect(assoc.foreignKey).toBe('authorId');
   });
 });

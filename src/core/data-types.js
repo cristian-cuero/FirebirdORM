@@ -28,6 +28,16 @@ export const DataTypes = {
   BOOLEAN: new DataType('BOOLEAN'), // FB 3.0+
   TEXT: new DataType('BLOB SUB_TYPE TEXT'),
 
+  // Tipos de cadena con longitud fija
+  CHAR: (length = 1) => new VarDataType('CHAR', { length }),
+
+  // Tipos de fecha
+  DATEONLY: new DataType('DATE'),
+
+  // Tipos numéricos de precisión exacta (Financieros)
+  DECIMAL: (precision = 18, scale = 2) => new DataType(`DECIMAL(${precision}, ${scale})`),
+  NUMERIC: (precision = 18, scale = 2) => new DataType(`NUMERIC(${precision}, ${scale})`),
+
   // Tipos con configuración
   STRING: (length = 255) => new VarDataType('VARCHAR', { length }),
 

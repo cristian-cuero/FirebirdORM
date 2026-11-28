@@ -72,21 +72,36 @@ export class QueryGenerator {
     const pagination = this._buildPagination(options.limit, options.offset);
 
     // 6. Construcción final
-    // Para FIRST/SKIP/ROWS en Firebird, debe ir justo después de SELECT
-    let sql = `SELECT ${pagination.sql ? pagination.sql.trimStart() + ' ' : ''}${columns.join(', ')} FROM ${model.tableName}${joins}${whereClause}${orderClause}`;
+    // Determinamos el lugar de la paginación según el tipo
+    let sql = `SELECT ${columns.join(', ')} FROM ${model.tableName}${joins}${whereClause}${orderClause}`;
 
-    // Si paginación es ROWS ... TO (FB 2.5), ya incluye el nombre de tabla en la estructura si no se usa FIRST/SKIP
-    // Pero la estructura actual asume que pagination.sql es FIRST n o SKIP n
-    // Corregir para ROWS ? TO ?
-    if (pagination.sql.includes('ROWS')) {
-       // La estructura actual de _buildPagination devuelve:
-       // " ROWS ? TO ?"
-       // Esto se concatena mal en la query: SELECT  ROWS ? TO ? col1, col2 FROM table
-       // El SQL correcto debería ser: SELECT col1, col2 FROM table ROWS ? TO ?
-       sql = `SELECT ${columns.join(', ')} FROM ${model.tableName}${joins}${whereClause}${orderClause}${pagination.sql}`;
+    this._logSql('SELECT', sql, [...where.params]);
+
+    let params = [...where.params]; // Parámetros base (WHERE)
+
+    if (pagination.sql) {
+      const pagSql = pagination.sql.trim();
+      // Si es FIRST/SKIP, va después de SELECT
+      if (pagSql.startsWith('FIRST') || pagSql.startsWith('SKIP')) {
+        sql = sql.replace('SELECT', `SELECT ${pagSql}`);
+        // Parámetros de paginación van PRIMERO (antes de WHERE)
+        params = [...pagination.params, ...params];
+      } else {
+        // Si es ROWS o OFFSET/FETCH, va al final
+        sql += ` ${pagSql}`;
+        // Parámetros de paginación van AL FINAL (después de WHERE)
+        params = [...params, ...pagination.params];
+      }
     }
 
-    return { sql, params: [...pagination.params, ...where.params] };
+    return { sql, params };
+  }
+
+  _logSql(context, sql, params) {
+    console.log(`\n[QueryGenerator:${context}]`);
+    console.log('SQL:', sql);
+    console.log('Params:', params);
+    console.log('---');
   }
 
   /**
@@ -289,40 +304,69 @@ export class QueryGenerator {
     const joinColumns = [];
 
     for (const include of includes) {
-      // Soportar formato Sequelize: include puede ser una clase modelo directamente o un objeto { model, as, ... }
       const targetModel = include.model || include;
       const options = include.model ? include : {};
 
-      // Buscar la asociación por el alias (options.as) o por nombre del modelo
-      const alias = options.as || targetModel.name;
-      const association = model.associations?.[alias];
+      // Buscar la asociación por alias (options.as) o nombre del modelo
+      let association = model.associations?.get(options.as);
 
-      if (!association) {
-        // Fallback: si no hay asociación definida, asumir HasMany por compatibilidad
-        const targetTable = targetModel.tableName;
-        const foreignKey = `${model.name.toLowerCase()}Id`;
-        const joinType = options.required ? 'INNER JOIN' : 'LEFT JOIN';
-        joinSql += ` ${joinType} ${targetTable} ON ${model.tableName}.id = ${targetTable}.${foreignKey}`;
-
-        const attrs = options.attributes || Object.keys(targetModel.attributes);
-        for (const attr of attrs) {
-          joinColumns.push(`${targetTable}.${attr} AS "${targetTable}.${attr}"`);
-        }
-      } else {
-        // Usar la lógica de la Association
-        const joinType = options.required ? 'INNER JOIN' : (association.joinType || 'LEFT JOIN');
-        const joinCondition = association.getJoinCondition();
-
-        joinSql += ` ${joinType} ${targetModel.tableName} ON ${joinCondition}`;
-
-        // Columnas del modelo relacionado
-        const attrs = options.attributes || Object.keys(targetModel.attributes);
-        for (const attr of attrs) {
-          joinColumns.push(`${targetModel.tableName}.${attr} AS "${targetModel.tableName}.${attr}"`);
+      if (!association && !options.as) {
+        // Si no hay alias, intentar encontrar por targetModel
+        for (const assoc of model.associations.values()) {
+          if (assoc.targetModel === targetModel) {
+            association = assoc;
+            break;
+          }
         }
       }
 
-      // Nested includes
+      console.log('[DEBUG _buildJoins]', { model: model.name, targetModel: targetModel.name, optionsAs: options.as, found: !!association, assocType: association?.constructor.name });
+
+      if (!association) {
+        throw new Error(
+          `Asociación no definida: ${model.name} -> ${options.as || targetModel.name}. ` +
+          `Debes registrar la relación usando .hasMany(), .belongsTo(), .hasOne() o .belongsToMany() antes de usar include.`
+        );
+      }
+
+      // Usar la lógica de la Association (instancia de HasMany, BelongsTo, etc.)
+      const joinType = options.required ? 'INNER JOIN' : (association.joinType || 'LEFT JOIN');
+
+      // Manejo especial para BelongsToMany (tabla intermedia)
+      if (association.constructor.name === 'BelongsToMany') {
+        const throughTable = association.through;
+        const sourceFk = association.foreignKey;     // ej: student_id
+        const targetFk = association.otherKey;       // ej: course_id
+        const sourcePk = association.sourceKey || 'id';
+        const targetPk = association.targetKey || 'id';
+
+        console.log('[DEBUG BelongsToMany assoc]', { throughTable, sourceFk, targetFk, sourcePk, targetPk });
+
+        // JOIN 1: source -> through
+        joinSql += ` ${joinType} ${throughTable} ON ${model.tableName}.${sourcePk} = ${throughTable}.${sourceFk}`;
+        // JOIN 2: through -> target
+        joinSql += ` ${joinType} ${targetModel.tableName} ON ${throughTable}.${targetFk} = ${targetModel.tableName}.${targetPk}`;
+
+        this._logSql('BelongsToMany', joinSql, []);
+      } else if (association.constructor.name === 'HasOne') {
+        const joinCondition = association.getJoinCondition();
+        this._logSql('HasOne JoinCondition', joinCondition, []);
+        joinSql += ` ${joinType} ${targetModel.tableName} ON ${joinCondition}`;
+      } else {
+        const joinCondition = association.getJoinCondition();
+        console.log('[DEBUG association]', association.constructor.name, joinCondition);
+        joinSql += ` ${joinType} ${targetModel.tableName} ON ${joinCondition}`;
+      }
+
+      this._logSql('JOIN', joinSql, []);
+
+      // Columnas del modelo relacionado
+      const attrs = options.attributes || Object.keys(targetModel.attributes);
+      for (const attr of attrs) {
+        joinColumns.push(`${targetModel.tableName}.${attr} AS "${targetModel.tableName}.${attr}"`);
+      }
+
+      // Nested includes (recursividad)
       if (options.include) {
         const nested = this._buildJoins(targetModel, options.include);
         joinSql += nested.joinSql;

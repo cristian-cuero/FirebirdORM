@@ -7,7 +7,11 @@ describe('Integration - queryRaw (Consultas Nativas)', () => {
   ];
 
   for (const version of versions) {
+    // Timeout extendido para FB 2.5 (operaciones DDL + raw queries son más lentas)
+    const testTimeout = version.name === 'Firebird 2.5' ? 30000 : 10000;
+
     describe(`Backend: ${version.name}`, () => {
+      jest.setTimeout(testTimeout);
       let sequelize;
 
       beforeAll(async () => {

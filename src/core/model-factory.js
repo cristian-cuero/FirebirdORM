@@ -38,23 +38,27 @@ export function defineModel(sequelize, name, attributes, options = {}) {
       return sequelize;
     }
 
-    // Métodos de asociación
-    static hasMany(target, options) {
-      this.associations[target.name] = new HasMany(this, target, options);
+    // Métodos de asociación - Usan Map para consistencia
+    static hasMany(target, options = {}) {
+      const assoc = new HasMany(this, target, options);
+      this.associations.set(assoc.as, assoc);
     }
-    static belongsTo(target, options) {
-      this.associations[target.name] = new BelongsTo(this, target, options);
+    static belongsTo(target, options = {}) {
+      const assoc = new BelongsTo(this, target, options);
+      this.associations.set(assoc.as, assoc);
     }
-    static hasOne(target, options) {
-      this.associations[target.name] = new HasOne(this, target, options);
+    static hasOne(target, options = {}) {
+      const assoc = new HasOne(this, target, options);
+      this.associations.set(assoc.as, assoc);
     }
-    static belongsToMany(target, options) {
-      this.associations[target.name] = new BelongsToMany(this, target, options);
+    static belongsToMany(target, options = {}) {
+      const assoc = new BelongsToMany(this, target, options);
+      this.associations.set(assoc.as, assoc);
     }
   }
 
-  // Inicializamos almacenamiento de asociaciones
-  ModelInstance.associations = {};
+  // Inicializamos almacenamiento de asociaciones como Map
+  ModelInstance.associations = new Map();
 
   // Asignamos el nombre de la clase dinámicamente
   Object.defineProperty(ModelInstance, 'name', { value: name });

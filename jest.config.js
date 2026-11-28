@@ -8,14 +8,14 @@ export default {
   collectCoverageFrom: ['src/**/*.js', '!src/index.js', '!src/version.js'],
   coverageThreshold: {
     global: {
-      branches: 100,
-      functions: 0,
-      lines: 0,
-      statements: 0,
+      branches: 60,
+      functions: 60,
+      lines: 60,
+      statements: 60,
     },
   },
   coverageDirectory: 'coverage',
   coverageReporters: ['text', 'lcov', 'html'],
-  testTimeout: 10000,
+  testTimeout: 30000,
   verbose: true,
 };

@@ -68,6 +68,33 @@
 | **Fase 4** | Relaciones: HasMany, BelongsTo, HasOne, BelongsToMany       | ✅ Completado|
 | **Fase 5** | Transacciones + Hooks + Validaciones                        | ✅ Completado|
 | **Fase 6** | Migraciones + CLI                                           | 🚀 **Siguiente** |
+
+---
+
+### 2026-11-28 - Corrección y Verificación Relaciones (Eager Loading)
+
+- **Problema:** `QueryGenerator` no encontraba la asociación al usar `include` sin alias explícito (`as`).
+- **Solución:** Lookup fallback por `targetModel` en `_buildJoins` cuando no hay `options.as`.
+- **Verificación:** `eager-loading.test.js` pasando en Firebird 2.5 y 3.0. `crud.test.js` y `query-raw.test.js` también OK.
+
+### 2026-11-28 - Debugging Eager Loading Tests (En progreso)
+
+**Estado actual de tests de integración `eager-loading.test.js`:**
+
+| Test | FB 2.5 | FB 3.0 | Estado |
+|------|--------|--------|--------|
+| HasMany | ✅ | ✅ | **PASS** |
+| BelongsTo | ✅ | ✅ | **PASS** |
+| HasOne | ✅ | ❌ | **FB 3.0 FAIL** - "Name longer than database column size" |
+| BelongsToMany | ❌ | ❌ | **FAIL** - "Token unknown" (asociación no resuelta) |
+| Include sin alias | ❌ | ❌ | **FAIL** - "Token unknown" (lookup fallback no funciona) |
+
+**Problemas identificados:**
+1. **BelongsToMany**: El test pasa `include: [Course]` pero la asociación se definió con `as: 'courses'`. El lookup por `targetModel` no encuentra la asociación registrada.
+2. **HasOne en FB 3.0**: SQL correcto pero alias de columna en SELECT excede 31 chars límite de FB 3.0.
+3. **Include sin alias**: Mismo problema raíz que BelongsToMany - el fallback por `targetModel` falla.
+
+**Archivos con debug temporal:** `src/query/query-generator.js` (líneas 323, 343, 357)
 | **Fase 7** | Consultas nativas + Utilidades SQL                          | ⏳ Pendiente |
 | **Fase 8** | Testing exhaustivo, Docs, Ejemplos                          | ⏳ Pendiente |
 | **Fase 9** | Build dual, npm publish, Release                            | ⏳ Pendiente |

@@ -23,21 +23,39 @@ function createMockModel(overrides = {}) {
     tableName: 'posts',
     attributes: { id: {}, user_id: {}, title: {}, content: {} },
     name: 'Post',
-    associations: {}
+    associations: new Map(),
+    primaryKeyAttributes: ['id']
   };
 
   const User = {
     tableName: 'users',
-    attributes: { id: {}, name: {}, email: {}, age: {}, active: {} },
+    attributes: { id: {}, name: {}, email: {}, age: {}, active: {}, post_id: {} }, // post_id para test BelongsTo
     name: 'User',
-    associations: {}
+    associations: new Map(),
+    primaryKeyAttributes: ['id']
   };
 
-  // 2. Asignar asociaciones después, cuando ya existen
-  User.associations = {
-    posts: new HasMany(User, Post, { foreignKey: 'user_id' }),
-    Post: new BelongsTo(User, Post, { foreignKey: 'user_id' }),
-  };
+  // 2. Asignar asociaciones
+  // User.hasMany(Post) -> FK user_id en Post
+  User.associations.set('posts', new HasMany(User, Post, {
+    foreignKey: 'user_id',
+    as: 'posts',
+    sourceKey: 'id'
+  }));
+
+  // User.belongsTo(Post) -> FK post_id en User (para test BelongsTo JOIN)
+  User.associations.set('Post', new BelongsTo(User, Post, {
+    foreignKey: 'post_id',
+    as: 'Post',
+    targetKey: 'id'
+  }));
+
+  // Post.belongsTo(User) -> FK user_id en Post
+  Post.associations.set('User', new BelongsTo(Post, User, {
+    foreignKey: 'user_id',
+    as: 'User',
+    targetKey: 'id'
+  }));
 
   return { ...User, ...overrides };
 }

@@ -10,6 +10,8 @@ describe('Integration - CRUD Operations (FB 2.5 & 3.0)', () => {
   ];
 
   for (const version of versions) {
+    const testTimeout = version.name === 'Firebird 2.5' ? 30000 : 10000;
+
     describe(`Backend: ${version.name}`, () => {
       let sequelize;
 
@@ -42,6 +44,7 @@ describe('Integration - CRUD Operations (FB 2.5 & 3.0)', () => {
       };
 
       test('Debe crear un registro y consultarlo', async () => {
+        jest.setTimeout(testTimeout);
         const { TestModel, tableName } = createTestModel();
         await sequelize.query(`CREATE TABLE ${tableName} (id INTEGER PRIMARY KEY, name VARCHAR(50), age INTEGER, active SMALLINT)`);
 

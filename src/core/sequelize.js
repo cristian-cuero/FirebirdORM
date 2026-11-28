@@ -8,6 +8,14 @@ import { defineModel } from './model-factory.js';
 export class Sequelize {
   /**
    * @param {object} config - Configuración de base de datos
+   * @param {string} config.host
+   * @param {number} config.port
+   * @param {string} config.database
+   * @param {string} config.user
+   * @param {string} config.password
+   * @param {number} [config.max=10] - Tamaño máximo del pool de conexiones
+   * @param {boolean} [config.cacheStatements=true] - Habilitar cache de Prepared Statements
+   * @param {number} [config.maxCacheSize=100] - Máximo statements cacheados por conexión
    */
   constructor(config) {
     this.connectionManager = new ConnectionManager(config);
