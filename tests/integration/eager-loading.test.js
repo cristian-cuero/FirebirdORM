@@ -140,8 +140,11 @@ describe('Integration - Eager Loading (JOINs)', () => {
         Course.belongsToMany(Student, { through: enrollmentsTable, foreignKey: 'course_id', otherKey: 'student_id', as: 'students' });
 
         await sequelize.query(`INSERT INTO ${studentsTable} (id, name) VALUES (1, 'Ana')`);
-        await sequelize.query(`INSERT INTO ${coursesTable} (id, title) VALUES (101, 'Matemáticas'), (102, 'Historia')`);
-        await sequelize.query(`INSERT INTO ${enrollmentsTable} (student_id, course_id) VALUES (1, 101), (1, 102)`);
+        // Firebird 2.5/3.0 no admiten INSERT ... VALUES con varios grupos.
+        await sequelize.query(`INSERT INTO ${coursesTable} (id, title) VALUES (101, 'Matemáticas')`);
+        await sequelize.query(`INSERT INTO ${coursesTable} (id, title) VALUES (102, 'Historia')`);
+        await sequelize.query(`INSERT INTO ${enrollmentsTable} (student_id, course_id) VALUES (1, 101)`);
+        await sequelize.query(`INSERT INTO ${enrollmentsTable} (student_id, course_id) VALUES (1, 102)`);
 
         const students = await Student.findAll({
           include: [Course]
@@ -153,6 +156,17 @@ describe('Integration - Eager Loading (JOINs)', () => {
         expect(students[0].courses.length).toBe(2);
         const titles = students[0].courses.map(c => c.TITLE).sort();
         expect(titles).toEqual(['Historia', 'Matemáticas']);
+
+        const coursesFromAccessor = await students[0].getCourses();
+        expect(coursesFromAccessor).toHaveLength(2);
+        expect(coursesFromAccessor.map(course => course.title).sort()).toEqual(['Historia', 'Matemáticas']);
+        expect(await students[0].hasCourses(coursesFromAccessor[0])).toBe(true);
+        expect(await students[0].countCourses()).toBe(2);
+
+        await students[0].setCourses([coursesFromAccessor[0]]);
+        expect(await students[0].countCourses()).toBe(1);
+        expect(await students[0].hasCourses(coursesFromAccessor[0])).toBe(true);
+        expect(await students[0].hasCourses(coursesFromAccessor[1])).toBe(false);
 
         await sequelize.query(`DROP TABLE ${enrollmentsTable}`);
         await sequelize.query(`DROP TABLE ${coursesTable}`);
@@ -174,7 +188,8 @@ describe('Integration - Eager Loading (JOINs)', () => {
         Team.hasMany(Player, { foreignKey: 'team_id' }); // sin 'as' -> alias por defecto 'players'
 
         await sequelize.query(`INSERT INTO ${teamsTable} (id, name) VALUES (1, 'Equipo A')`);
-        await sequelize.query(`INSERT INTO ${playersTable} (id, team_id, name) VALUES (1, 1, 'Jugador 1'), (2, 1, 'Jugador 2')`);
+        await sequelize.query(`INSERT INTO ${playersTable} (id, team_id, name) VALUES (1, 1, 'Jugador 1')`);
+        await sequelize.query(`INSERT INTO ${playersTable} (id, team_id, name) VALUES (2, 1, 'Jugador 2')`);
 
         const teams = await Team.findAll({
           include: [Player] // pasar el modelo, no { model: Player, as: 'players' }

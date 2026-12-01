@@ -64,7 +64,7 @@ export class NodeFirebirdAdapter extends IDriverAdapter {
     return new Promise((resolve, reject) => {
       const isPool = typeof connection.get === 'function';
 
-      const executeWithCache = (db) => {
+      const executeWithCache = (db, resCb, rejCb) => {
         const safeParams = Array.isArray(params) ? params : [];
 
         // Verificar si el driver soporta prepared statements (db.prepare)
@@ -72,7 +72,7 @@ export class NodeFirebirdAdapter extends IDriverAdapter {
 
         // Si no hay soporte para prepare O cache deshabilitado -> query directo
         if (!supportsPrepare || !this.cacheEnabled) {
-          return this._executeQueryDirect(db, sql, safeParams, resolve, reject);
+          return this._executeQueryDirect(db, sql, safeParams, resCb, rejCb);
         }
 
         const connCache = this._getConnCache(db);
@@ -80,30 +80,52 @@ export class NodeFirebirdAdapter extends IDriverAdapter {
 
         // CACHE HIT: Statement ya preparado para esta conexión
         if (stmt) {
-          return this._executePrepared(stmt, safeParams, resolve, reject);
+          return this._executePrepared(stmt, safeParams, resCb, rejCb);
         }
 
         // CACHE MISS: Preparar nuevo statement
         db.prepare(sql, (err, newStmt) => {
-          if (err) return reject(err);
+          if (err) return rejCb(err);
 
           // Guardar en cache con control de tamaño LRU
           this._addToCache(connCache, sql, newStmt);
 
-          this._executePrepared(newStmt, safeParams, resolve, reject);
+          this._executePrepared(newStmt, safeParams, resCb, rejCb);
         });
       };
 
       if (isPool) {
         connection.get((err, db) => {
           if (err) return reject(err);
-          executeWithCache(db);
-          db.detach(); // Devolver al pool
+
+          // Envolvemos resolve/reject para garantizar que db.detach() se invoque
+          // ÚNICAMENTE después de que la consulta (prepare + execute) haya finalizado.
+          let detached = false;
+          const safeDetach = () => {
+            if (!detached) {
+              detached = true;
+              if (typeof db.detach === 'function') {
+                db.detach();
+              }
+            }
+          };
+
+          const handleResolve = (res) => {
+            safeDetach();
+            resolve(res);
+          };
+
+          const handleReject = (err) => {
+            safeDetach();
+            reject(err);
+          };
+
+          executeWithCache(db, handleResolve, handleReject);
         });
       } else {
         // Conexión reservada (transacción)
         const executor = connection.__nativeTransaction || connection;
-        executeWithCache(executor);
+        executeWithCache(executor, resolve, reject);
       }
     });
   }
@@ -294,14 +316,15 @@ export class NodeFirebirdAdapter extends IDriverAdapter {
    * @param {object} poolInstance
    */
   async close(poolInstance) {
-    // WeakMap no es iterable directamente.
-    // Nota: En producción real, las conexiones se limpian al hacer releaseConnection/detach.
-    // Aquí hacemos best-effort: reiniciamos el WeakMap para permitir GC.
+    // WeakMap no es iterable directamente; los statements se liberan al cerrar
+    // cada conexión del pool. No resolver hasta que el driver confirme el cierre.
     this._stmtCache = new WeakMap();
 
-    return new Promise((resolve) => {
-      poolInstance.destroy();
-      resolve();
+    return new Promise((resolve, reject) => {
+      poolInstance.destroy((error) => {
+        if (error) return reject(error);
+        resolve();
+      });
     });
   }
 }

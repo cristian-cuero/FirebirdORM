@@ -15,21 +15,36 @@ export class Model {
    * Valor: Objeto con metadata completa de la asociación.
    * @type {Map<string, object>}
    */
-  static associations = new Map();
+  static get associations() {
+    if (!this._associations) {
+      this._associations = new Map();
+    }
+    return this._associations;
+  }
+  static set associations(map) {
+    this._associations = map;
+  }
 
   /**
    * @param {object} values - Datos iniciales de la instancia
    */
   constructor(values = {}) {
-    // Normalizar claves a minúsculas para acceso case-insensitive
-    // Manejar formato "tabla.campo" del driver
+    // Normalizar claves a minúsculas para acceso case-insensitive y traducir
+    // nombres físicos de columna (field) al atributo lógico del modelo.
     this.dataValues = {};
+    const attributes = this.constructor.attributes || {};
+    const fieldsToAttributes = new Map();
+    for (const [attributeName, attribute] of Object.entries(attributes)) {
+      const physicalField = attribute?.field || attributeName;
+      fieldsToAttributes.set(physicalField.toLowerCase(), attributeName.toLowerCase());
+      fieldsToAttributes.set(attributeName.toLowerCase(), attributeName.toLowerCase());
+    }
+
     for (const key in values) {
       let normalizedKey = key.toLowerCase();
-      // Si viene con alias "tabla.campo", quitar el prefijo
-      if (normalizedKey.includes('.')) {
-        normalizedKey = normalizedKey.split('.').pop();
-      }
+      // Para alias cualificado "tabla.campo", usar la última parte como campo.
+      if (normalizedKey.includes('.')) normalizedKey = normalizedKey.split('.').pop();
+      normalizedKey = fieldsToAttributes.get(normalizedKey) || normalizedKey;
       this.dataValues[normalizedKey] = values[key];
     }
 
@@ -249,19 +264,28 @@ export class Model {
     });
 
     for (const row of rows) {
-      // Normalizar claves a MAYÚSCULAS (Firebird/aliases) para buscar
+      // Normalizar claves a MAYÚSCULAS. Los alias cortos usan prefijos derivados
+      // de las tablas; se resuelven mediante el mapa de alias generado para el SELECT.
       const normalizedRow = {};
       for (const key in row) normalizedRow[key.toUpperCase()] = row[key];
 
-      const pkValue = normalizedRow[`${this.tableName.toUpperCase()}.ID`];
+      const { aliasesByTable } = this.sequelize.dialect.queryGenerator._buildResultColumnAliases(
+        this,
+        options.include || []
+      );
+      const parentColumnAliases = aliasesByTable.get(this.tableName);
+      const primaryKeyField = this.attributes[this.primaryKeyAttribute]?.field || this.primaryKeyAttribute || 'id';
+      const pkAlias = parentColumnAliases.get(primaryKeyField);
+      const pkValue = normalizedRow[pkAlias.toUpperCase()];
 
       let parentInstance = resultMap.get(pkValue);
       if (!parentInstance) {
         const parentData = {};
-        for (const [key, value] of Object.entries(normalizedRow)) {
-          if (key.startsWith(`${this.tableName.toUpperCase()}.`)) {
-            const fieldName = key.split('.')[1].toLowerCase();
-            parentData[fieldName] = value;
+        for (const [attributeName, attribute] of Object.entries(this.attributes)) {
+          const fieldName = attribute?.field || attributeName;
+          const columnAlias = parentColumnAliases.get(fieldName);
+          if (Object.prototype.hasOwnProperty.call(normalizedRow, columnAlias.toUpperCase())) {
+            parentData[attributeName.toLowerCase()] = normalizedRow[columnAlias.toUpperCase()];
           }
         }
         parentInstance = new this(parentData);
@@ -278,14 +302,16 @@ export class Model {
       for (const { targetModel, association, isCollection, alias } of includesWithAssoc) {
         if (!alias) continue;
 
-        const targetTable = targetModel.tableName.toUpperCase();
+        const targetColumnAliases = aliasesByTable.get(targetModel.tableName);
         const childData = {};
         let hasChildData = false;
 
-        for (const [key, value] of Object.entries(normalizedRow)) {
-          if (key.startsWith(`${targetTable}.`)) {
-            const fieldName = key.split('.')[1].toLowerCase();
-            childData[fieldName] = value;
+        for (const [attributeName, attribute] of Object.entries(targetModel.attributes)) {
+          const fieldName = attribute?.field || attributeName;
+          const columnAlias = targetColumnAliases.get(fieldName);
+          if (Object.prototype.hasOwnProperty.call(normalizedRow, columnAlias.toUpperCase())) {
+            const value = normalizedRow[columnAlias.toUpperCase()];
+            childData[attributeName.toLowerCase()] = value;
             if (value !== null) hasChildData = true;
           }
         }
@@ -428,15 +454,15 @@ export class Model {
    * @param {boolean} isSingular - Si es HAS_ONE/BELONGS_TO (devuelve objeto único)
    */
   static _addAssociationAccessors(association, isSingular = false) {
-    const source = association.source;
+    const source = association.sourceModel;
     const as = association.as;
     const capitalizedAs = as.charAt(0).toUpperCase() + as.slice(1);
-    const isMany = association.type === 'HAS_MANY' || association.type === 'BELONGS_TO_MANY';
-    const isBelongsTo = association.type === 'BELONGS_TO';
+    const isMany = association instanceof HasMany || association instanceof BelongsToMany;
+    const isBelongsTo = association instanceof BelongsTo;
 
     // Getter: getPagos() / getContrato()
     source.prototype[`get${capitalizedAs}`] = async function(options = {}) {
-      const target = association.target;
+      const target = association.targetModel;
       const fk = association.foreignKey;
       const sourceKey = association.sourceKey || association.targetKey;
 
@@ -448,9 +474,17 @@ export class Model {
       } else {
         // HasMany / HasOne / BelongsToMany: La FK está en target, filtramos por this[sourceKey]
         const sourceValue = this[sourceKey];
-        if (association.type === 'BELONGS_TO_MANY') {
-          // TODO: Implementar query a tabla intermedia
-          return [];
+        if (association instanceof BelongsToMany) {
+          const throughTable = typeof association.through === 'string'
+            ? association.through
+            : association.through.tableName;
+          const otherKey = association.otherKey;
+          const sql =
+            `SELECT ${target.tableName}.* FROM ${target.tableName} ` +
+            `INNER JOIN ${throughTable} ON ${target.tableName}.${association.targetKey} = ${throughTable}.${otherKey} ` +
+            `WHERE ${throughTable}.${fk} = ?`;
+          const rows = await this.constructor.sequelize.query(sql, [sourceValue], options);
+          return rows.map((row) => new target(row));
         }
         const where = { [fk]: sourceValue };
         return isSingular ? target.findOne({ where, ...options }) : target.findAll({ where, ...options });
@@ -461,28 +495,60 @@ export class Model {
     if (isMany) {
       // addPago(pago) / addPagos([pago1, pago2])
       source.prototype[`add${capitalizedAs}`] = async function(instances, options = {}) {
-        const target = association.target;
+        const target = association.targetModel;
         const fk = association.foreignKey;
-        const sourceKey = association.sourceKey;
+        const sourceKey = association.sourceKey || association.targetKey;
         const sourceValue = this[sourceKey];
 
         const items = Array.isArray(instances) ? instances : [instances];
         for (const item of items) {
+          let targetInstance;
           if (item instanceof target) {
-            item[fk] = sourceValue;
-            await item.save(options);
-          } else if (typeof item === 'object') {
-            await target.create({ ...item, [fk]: sourceValue }, options);
+            targetInstance = item;
+          } else if (item && typeof item === 'object') {
+            targetInstance = await target.create(item, options);
+          } else {
+            continue;
+          }
+
+          if (association instanceof BelongsToMany) {
+            const throughTable = typeof association.through === 'string'
+              ? association.through
+              : association.through.tableName;
+            const sql = `INSERT INTO ${throughTable} (${fk}, ${association.otherKey}) VALUES (?, ?)`;
+            await this.constructor.sequelize.query(
+              sql,
+              [sourceValue, targetInstance[association.targetKey]],
+              options
+            );
+          } else {
+            targetInstance[fk] = sourceValue;
+            await targetInstance.save(options);
           }
         }
       };
 
       // setPagos([pago1, pago2]) - Reemplaza toda la colección
       source.prototype[`set${capitalizedAs}`] = async function(instances, options = {}) {
-        const target = association.target;
+        const target = association.targetModel;
         const fk = association.foreignKey;
-        const sourceKey = association.sourceKey;
+        const sourceKey = association.sourceKey || association.targetKey;
         const sourceValue = this[sourceKey];
+
+        if (association instanceof BelongsToMany) {
+          const throughTable = typeof association.through === 'string'
+            ? association.through
+            : association.through.tableName;
+          await this.constructor.sequelize.query(
+            `DELETE FROM ${throughTable} WHERE ${fk} = ?`,
+            [sourceValue],
+            options
+          );
+          if (instances && instances.length > 0) {
+            await this[`add${capitalizedAs}`](instances, options);
+          }
+          return;
+        }
 
         // 1. Desasociar actuales (SET NULL o DELETE según onDelete)
         const current = await target.findAll({ where: { [fk]: sourceValue } });
@@ -503,14 +569,28 @@ export class Model {
 
       // hasPago(pago) - Verifica si un item está en la colección
       source.prototype[`has${capitalizedAs}`] = async function(instance, options = {}) {
-        const target = association.target;
+        const target = association.targetModel;
         const fk = association.foreignKey;
-        const sourceKey = association.sourceKey;
+        const sourceKey = association.sourceKey || association.targetKey;
         const sourceValue = this[sourceKey];
 
-        const targetPk = instance instanceof target ? instance[target.primaryKeyAttributes?.[0] || 'id'] : instance;
+        const targetPk = instance instanceof target
+          ? instance[target.primaryKeyAttribute || 'id']
+          : instance;
+        if (association instanceof BelongsToMany) {
+          const throughTable = typeof association.through === 'string'
+            ? association.through
+            : association.through.tableName;
+          const rows = await this.constructor.sequelize.query(
+            `SELECT 1 FROM ${throughTable} WHERE ${fk} = ? AND ${association.otherKey} = ?`,
+            [sourceValue, targetPk],
+            options
+          );
+          return rows.length > 0;
+        }
+
         const found = await target.findOne({
-          where: { [fk]: sourceValue, [target.primaryKeyAttributes?.[0] || 'id']: targetPk },
+          where: { [fk]: sourceValue, [target.primaryKeyAttribute || 'id']: targetPk },
           ...options
         });
         return !!found;
@@ -518,18 +598,31 @@ export class Model {
 
       // countPagos()
       source.prototype[`count${capitalizedAs}`] = async function(options = {}) {
-        const target = association.target;
+        const target = association.targetModel;
         const fk = association.foreignKey;
-        const sourceKey = association.sourceKey;
+        const sourceKey = association.sourceKey || association.targetKey;
         const sourceValue = this[sourceKey];
+        if (association instanceof BelongsToMany) {
+          const throughTable = typeof association.through === 'string'
+            ? association.through
+            : association.through.tableName;
+          const rows = await this.constructor.sequelize.query(
+            `SELECT COUNT(*) AS CNT FROM ${throughTable} WHERE ${fk} = ?`,
+            [sourceValue],
+            options
+          );
+          const firstRow = rows[0] || {};
+          const count = firstRow.COUNT ?? firstRow.count ?? Object.values(firstRow)[0] ?? 0;
+          return parseInt(count, 10);
+        }
         return target.count({ where: { [fk]: sourceValue }, ...options });
       };
     } else if (isSingular || isBelongsTo) {
       // Setter para singular: setContrato(contrato)
       source.prototype[`set${capitalizedAs}`] = async function(instance, options = {}) {
-        const target = association.target;
+        const target = association.targetModel;
         const fk = association.foreignKey;
-        const targetKey = association.targetKey;
+        const targetKey = association.targetModelKey;
 
         if (instance === null || instance === undefined) {
           this[fk] = null;
@@ -547,9 +640,9 @@ export class Model {
 
       // Create para singular: createContrato({ nombre: 'X' })
       source.prototype[`create${capitalizedAs}`] = async function(values, options = {}) {
-        const target = association.target;
+        const target = association.targetModel;
         const fk = association.foreignKey;
-        const sourceKey = association.sourceKey;
+        const sourceKey = association.sourceKey || association.targetKey;
         const sourceValue = this[sourceKey];
 
         return target.create({ ...values, [fk]: sourceValue }, options);

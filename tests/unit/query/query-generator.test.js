@@ -57,6 +57,8 @@ function createMockModel(overrides = {}) {
     targetKey: 'id'
   }));
 
+  User.associations.posts = User.associations.get('posts');
+  User.associations.Post = User.associations.get('Post');
   return { ...User, ...overrides };
 }
 
@@ -228,6 +230,91 @@ describe('QueryGenerator', () => {
       expect(result.sql).toBe('value = CAST("raw_value" AS INTEGER)');
       expect(result.params).toEqual([]);
     });
+
+    test('fn() parametriza valores y recoge parámetros de funciones anidadas', () => {
+      const expression = fn('COALESCE', fn('UPPER', col('name')), 'sin nombre', fn('ABS', 42));
+
+      expect(expression.toSQL(dialect)).toBe('COALESCE(UPPER("name"), ?, ABS(?))');
+      expect(expression.getParams()).toEqual(['sin nombre', 42]);
+    });
+
+    test('Fn omite parámetros aportados por Col y Literal anidados', () => {
+      const expression = fn('COALESCE', col('name'), literal('CURRENT_USER'));
+
+      expect(expression.toSQL(dialect)).toBe('COALESCE("name", CURRENT_USER)');
+      expect(expression.getParams()).toEqual([]);
+    });
+  });
+
+  describe('result column aliases', () => {
+    test('keeps table-derived prefixes distinct for tables with similar names', () => {
+      const aliases = generator._buildResultTableAliases(
+        { tableName: 'PERSON_ONE' },
+        [{ tableName: 'PERSON_TWO' }]
+      );
+
+      const first = aliases.get('PERSON_ONE');
+      const second = aliases.get('PERSON_TWO');
+      expect(first.startsWith('PER')).toBe(true);
+      expect(second.startsWith('PER')).toBe(true);
+      expect(first).not.toBe(second);
+    });
+
+    test('keeps aliases within Firebird 31-character limit with long names', () => {
+      const tableAliases = generator._buildResultTableAliases(
+        { tableName: 'accounts_with_a_very_long_temporary_suffix' },
+        [{ tableName: 'profiles_with_another_long_temporary_suffix' }]
+      );
+      const parentAlias = generator._buildResultColumnAlias(
+        tableAliases.get('accounts_with_a_very_long_temporary_suffix'),
+        'a_very_long_database_column_name_that_exceeds_limit'
+      );
+      const childAlias = generator._buildResultColumnAlias(
+        tableAliases.get('profiles_with_another_long_temporary_suffix'),
+        'a_very_long_database_column_name_that_exceeds_limit'
+      );
+
+      expect(parentAlias.length).toBeLessThanOrEqual(31);
+      expect(childAlias.length).toBeLessThanOrEqual(31);
+      expect(parentAlias).not.toBe(childAlias);
+      expect(parentAlias).toMatch(/^[A-Z0-9_$a-z]+$/);
+    });
+
+    test('keeps long column aliases distinct without exceeding 31 characters', () => {
+      const tableAliases = generator._buildResultTableAliases(
+        { tableName: 'invoice_details' },
+        []
+      );
+      const tablePrefix = tableAliases.get('invoice_details');
+      const usedAliases = new Set();
+      const first = generator._buildUniqueResultColumnAlias(
+        tablePrefix,
+        'legacy_column_with_a_very_long_name_amount',
+        usedAliases
+      );
+      const second = generator._buildUniqueResultColumnAlias(
+        tablePrefix,
+        'legacy_column_with_a_very_long_name_amended',
+        usedAliases
+      );
+
+      expect(first.length).toBeLessThanOrEqual(31);
+      expect(second.length).toBeLessThanOrEqual(31);
+      expect(first).not.toBe(second);
+    });
+
+    test('adds a numeric suffix when two table prefixes collide', () => {
+      const aliases = generator._buildResultTableAliases(
+        { tableName: 'ABCCAT' },
+        [{ tableName: 'ABCCAR' }, { tableName: 'ABCCAN' }]
+      );
+      const prefixes = [...aliases.values()];
+
+      expect(new Set(prefixes).size).toBe(prefixes.length);
+      expect(prefixes[0]).toBe('ABC');
+      expect(prefixes[1]).toBe('ABC2');
+      expect(prefixes[2]).toBe('ABC3');
+    });
   });
 
   describe('selectQuery - Básico', () => {
@@ -238,10 +325,12 @@ describe('QueryGenerator', () => {
       expect(result.params).toEqual([]);
     });
 
-    test('SELECT con attributes específicos', () => {
+    test('SELECT sin include devuelve campos normales sin alias cualificado', () => {
       const result = generator.selectQuery(model, { attributes: ['id', 'name'] });
-      expect(result.sql).toContain('id AS "users.id"');
-      expect(result.sql).toContain('name AS "users.name"');
+      expect(result.sql).toContain('users.id');
+      expect(result.sql).toContain('users.name');
+      expect(result.sql).not.toContain(' AS "users.id"');
+      expect(result.sql).not.toContain(' AS "users.name"');
     });
 
     test('SELECT con alias en attributes: [["col", "alias"]]', () => {
@@ -360,19 +449,24 @@ describe('QueryGenerator', () => {
       expect(result.sql).toContain('INNER JOIN posts');
     });
 
-    test('Columnas de JOIN incluidas en SELECT', () => {
+    test('Columnas con include usan alias distintos y dentro del límite de Firebird', () => {
       const result = generator.selectQuery(model, {
         include: [{ model: model.associations.posts.targetModel, as: 'posts' }]
       });
-      expect(result.sql).toContain('posts.id AS "posts.id"');
-      expect(result.sql).toContain('posts.title AS "posts.title"');
+      const aliases = [...result.sql.matchAll(/ AS "([^"]+)"/g)].map((match) => match[1]);
+
+      expect(aliases.length).toBeGreaterThan(0);
+      expect(aliases.every((alias) => alias.length <= 31)).toBe(true);
+      expect(new Set(aliases).size).toBe(aliases.length);
+      expect(result.sql).toContain('users.id AS "USE_id"');
+      expect(result.sql).toMatch(/posts\.id AS "[A-Za-z0-9_$]{1,31}"/);
     });
 
     test('Attributes específicos en include', () => {
       const result = generator.selectQuery(model, {
         include: [{ model: model.associations.posts.targetModel, as: 'posts', attributes: ['title'] }]
       });
-      expect(result.sql).toContain('posts.title AS "posts.title"');
+      expect(result.sql).toMatch(/posts\.title AS "[A-Za-z0-9_$]{1,31}"/);
       expect(result.sql).not.toContain('posts.content');
     });
 
@@ -381,7 +475,7 @@ describe('QueryGenerator', () => {
         include: [{ model: model.associations.Post.targetModel, as: 'Post' }]
       });
       expect(result.sql).toContain('LEFT JOIN posts');
-      expect(result.sql).toContain('ON posts.id = users.user_id');
+      expect(result.sql).toContain('ON posts.id = users.post_id');
     });
   });
 

@@ -243,15 +243,26 @@ describe('NodeFirebirdAdapter', () => {
   });
 
   describe('close', () => {
-    test('should destroy pool', async () => {
-      // Ejecutar algo para llenar cache
-      await adapter.execute(mockDb, 'SELECT 1', []);
+    test('waits until the driver confirms pool closure', async () => {
+      let destroyCallback;
+      mockPool.destroy.mockImplementation((callback) => { destroyCallback = callback; });
 
-      await adapter.close(mockPool);
+      let closed = false;
+      const closing = adapter.close(mockPool).then(() => { closed = true; });
+      await Promise.resolve();
+      expect(closed).toBe(false);
+      expect(mockPool.destroy).toHaveBeenCalledWith(expect.any(Function));
 
-      expect(mockPool.destroy).toHaveBeenCalled();
-      // Nota: WeakMap no es iterable, la limpieza real ocurre en releaseConnection/detach
-      // El test verifica que no explota y que destroy se llama
+      destroyCallback(null);
+      await closing;
+      expect(closed).toBe(true);
+    });
+
+    test('rejects when the pool reports a close error', async () => {
+      const error = new Error('pool close failed');
+      mockPool.destroy.mockImplementation((callback) => callback(error));
+
+      await expect(adapter.close(mockPool)).rejects.toBe(error);
     });
   });
 

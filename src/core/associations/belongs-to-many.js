@@ -14,4 +14,8 @@ export class BelongsToMany extends Association {
     this.foreignKey = options.foreignKey || this.getDefaultForeignKey();
     this.otherKey = options.otherKey || `${this.targetModel.name.toLowerCase()}Id`;
   }
+
+  isCollection() {
+    return true;
+  }
 }

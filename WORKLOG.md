@@ -1,10 +1,35 @@
 ﻿# WORKLOG - firebird-orm
 
-## Estado Actual: **FASE 6 - Pendiente (Iniciando)**
+## Estado Actual: **Pausa de sesión en verificación de pool y cierre (read-only-smoke en pisco_test)**
 
 ---
 
 ## Historial de Avances
+
+### 2026-11-30 - Estabilización Eager Loading, Aliases, Cobertura y Mapeo de Atributos
+
+- Se identificó y corrigió el ciclo de vida de `detach()` en el adaptador `NodeFirebirdAdapter`: la liberación de conexiones del pool se ejecutaba de forma síncrona antes de resolver la promesa del query. Se corrigió para que `detach()` ocurra estrictamente al resolver o rechazar la consulta.
+- Se implementaron y validaron unitariamente las llamadas `close()` esperando el callback de `destroy()` del pool y manejo de errores.
+- Se preparó el entorno aislado de validación real en `pisco_test/` con los modelos de las 4 tablas principales (`TBLFALLECIDO`, `TBLORDENSERVICIO`, `TBLABONOS`, `TBLPRESTACION`) con todos sus campos mapeados fielmente desde DDL.
+- Se comprobó lectura exitosa de las 4 tablas en Firebird 3.0.6 remoto/local sin DDL destructivo.
+- **Punto exacto de pausa:** Quedamos justo en la verificación de que `pisco_test/read-only-smoke.mjs` finalice limpiamente su proceso Node tras la corrección del `safeDetach` en `NodeFirebirdAdapter`, previo a pasar a las pruebas de CRUD sobre la base de pruebas.
+- Se corrigió la hidratación de instancias: columnas físicas declaradas mediante `field` ahora se traducen al nombre lógico del atributo, manteniendo el acceso como objeto (`instancia.IDSCONTRATO`, según definición y Proxy case-insensitive).
+- Añadidas pruebas unitarias para `findAll`, `findOne`, `findByPk`, incluyendo nombres físicos/lógicos, opciones de transacción, respuestas vacías y errores.
+- Verificación enfocada del mapeo: 10 pruebas unitarias de modelos y 31 pruebas de integración de eager loading, CRUD y precisión numérica pasaron en Firebird 2.5/3.0.
+- Se corrigieron los datos de prueba de `BelongsToMany` y `include` sin alias: Firebird 2.5/3.0 requieren INSERT de una fila por sentencia en estos casos.
+- `BelongsToMany` ahora implementa `isCollection()` y `groupIncludes` instancia la relación como arreglo.
+- Se adaptaron aliases del SELECT: sin `include` se conserva `tabla.campo`; con `include` los aliases derivados de tabla/campo respetan el máximo de 31 caracteres. El agrupamiento reutiliza un mapa determinista para hidratar instancias.
+- Los prefijos de tablas repetidos reciben sufijo numérico y aliases de columnas repetidos se desambiguan numéricamente; pruebas unitarias cubren nombres largos y prefijos coincidentes.
+- Retirados logs temporales de depuración de `QueryGenerator`; logging SQL pasa por el logger opcional del dialect.
+- `Dialect` cubierto con pruebas unitarias de detección de versión, capacidades por versión, SQL de identidad/generator/trigger, RETURNING/BOOLEAN y paginación FB 2.5/4.0.
+- Añadidas pruebas unitarias de `Model.findAll/findOne/findByPk/create/update/destroy/save`, incluyendo mapeo de fields físicos a atributos lógicos, hooks, validación, transacciones y errores.
+- Los métodos de asociación de modelos definidos ahora heredan la implementación de `Model`; `_addAssociationAccessors` trabaja con `sourceModel`/`targetModel` y reconoce asociaciones por clase. Verificados `HasMany.getPosts`, `addPosts` con objeto e instancia, y alias irregular `aviones`.
+- Implementados y probados los accesores de `BelongsToMany`: `get` consulta la tabla intermedia; `add` crea/asocia destinos; `has` verifica la fila de enlace; `count` cuenta enlaces; `set` reemplaza los enlaces. `through` admite nombre de tabla o modelo y las operaciones propagan opciones/transacción.
+- Añadidas pruebas unitarias de HasOne y accesores de asociaciones; el test de integración BelongsToMany valida get/has/count/set en Firebird 2.5/3.0.
+- Verificación global más reciente: suite serial con cobertura terminó con código 0; 21/21 suites pasaron, 248 tests pasaron y 4 se omitieron. Jest confirmó `success=true`, `failed=0`; umbrales configurados cumplidos. `git diff --check` limpio (solo avisos de CRLF en Windows).
+- Se verificó que la suite paralela puede provocar deadlock de metadata en Firebird 2.5; ejecución serial pasó.
+- También añadidas pruebas unitarias para defaults y valores explícitos de CHAR, STRING, DECIMAL, NUMERIC, `DataTypes.isDataType`, y ramas de funciones SQL `Fn`/`Col`/`Literal`/`Cast`.
+- Estado: estabilización en revisión final; no iniciar la definición de v1 hasta completar la revisión del diff.
 
 ### 2026-11-13 - Análisis Técnico y Arquitectura Completa
 (omitido para brevedad)
@@ -77,24 +102,21 @@
 - **Solución:** Lookup fallback por `targetModel` en `_buildJoins` cuando no hay `options.as`.
 - **Verificación:** `eager-loading.test.js` pasando en Firebird 2.5 y 3.0. `crud.test.js` y `query-raw.test.js` también OK.
 
-### 2026-11-28 - Debugging Eager Loading Tests (En progreso)
+### 2026-11-28 - Diagnóstico inicial de Eager Loading (resuelto el 2026-11-30)
 
-**Estado actual de tests de integración `eager-loading.test.js`:**
+**Estado histórico al iniciar el diagnóstico:**
 
-| Test | FB 2.5 | FB 3.0 | Estado |
-|------|--------|--------|--------|
-| HasMany | ✅ | ✅ | **PASS** |
-| BelongsTo | ✅ | ✅ | **PASS** |
-| HasOne | ✅ | ❌ | **FB 3.0 FAIL** - "Name longer than database column size" |
-| BelongsToMany | ❌ | ❌ | **FAIL** - "Token unknown" (asociación no resuelta) |
-| Include sin alias | ❌ | ❌ | **FAIL** - "Token unknown" (lookup fallback no funciona) |
+| Test | FB 2.5 | FB 3.0 | Resultado histórico |
+|------|--------|--------|---------------------|
+| HasMany | ✅ | ✅ | Pasaba |
+| BelongsTo | ✅ | ✅ | Pasaba |
+| HasOne | ✅ | ✅ | Pasaba tras alias corto en FB 3.0 |
+| BelongsToMany | ✅ | ✅ | Pasaba tras adaptar INSERT de prueba y clasificar como colección |
+| Include sin alias | ✅ | ✅ | Pasaba tras adaptar INSERT de prueba; lookup por targetModel confirmado |
 
-**Problemas identificados:**
-1. **BelongsToMany**: El test pasa `include: [Course]` pero la asociación se definió con `as: 'courses'`. El lookup por `targetModel` no encuentra la asociación registrada.
-2. **HasOne en FB 3.0**: SQL correcto pero alias de columna en SELECT excede 31 chars límite de FB 3.0.
-3. **Include sin alias**: Mismo problema raíz que BelongsToMany - el fallback por `targetModel` falla.
+**Resolución (2026-11-30):** Inserts de prueba individuales compatibles con FB 2.5/3.0, `BelongsToMany.isCollection()`, aliases de eager loading de máximo 31 caracteres y agrupación de resultados adaptada. Retirados logs temporales.
 
-**Archivos con debug temporal:** `src/query/query-generator.js` (líneas 323, 343, 357)
+**Verificación más reciente:** 10/10 pruebas de eager loading pasan en Firebird 2.5 y 3.0. Este registro es historial, no un estado de fallo vigente.
 | **Fase 7** | Consultas nativas + Utilidades SQL                          | ⏳ Pendiente |
 | **Fase 8** | Testing exhaustivo, Docs, Ejemplos                          | ⏳ Pendiente |
 | **Fase 9** | Build dual, npm publish, Release                            | ⏳ Pendiente |

@@ -48,21 +48,51 @@ export class QueryGenerator {
    * - limit/offset (paginación adaptada a versión FB)
    */
   selectQuery(model, options = {}) {
+    const hasIncludes = Boolean(options.include?.length);
+    // Firebird limita identificadores a 31 caracteres; mantener aliases cortos
+    // en eager loading y el formato histórico tabla.campo en consultas normales.
+    const resultAliases = hasIncludes
+      ? this._buildResultColumnAliases(model, options.include)
+      : null;
+    const tableAliases = resultAliases?.tableAliases || null;
+    const usedResultColumnAliases = new Set();
+    const formatResultColumn = (tableName, field) => {
+      if (!hasIncludes) return `${tableName}.${field}`;
+      const alias = resultAliases.aliasesByTable
+        .get(tableName)
+        ?.get(field) || this._buildUniqueResultColumnAlias(
+          tableAliases.get(tableName),
+          field,
+          usedResultColumnAliases
+        );
+      return `${tableName}.${field} AS "${alias}"`;
+    };
+
     // 1. Columnas a seleccionar
     let columns = options.attributes
-      ? options.attributes.map(attr => this._formatAttribute(attr, model.tableName))
-      : Object.keys(model.attributes).map(key => `${model.tableName}.${key} AS "${model.tableName}.${key}"`);
+      ? options.attributes.map(attr =>
+          typeof attr === 'string'
+            ? formatResultColumn(model.tableName, model.attributes[attr]?.field || attr)
+            : this._formatAttribute(attr, model.tableName)
+        )
+      : Object.keys(model.attributes).map(key => formatResultColumn(model.tableName, model.attributes[key]?.field || key));
 
     // 2. JOINs (include)
     let joins = '';
     if (options.include) {
-      const { joinSql, joinColumns } = this._buildJoins(model, options.include);
+      const { joinSql, joinColumns } = this._buildJoins(
+        model,
+        options.include,
+        tableAliases || this._buildResultTableAliases(model, options.include),
+        usedResultColumnAliases,
+        resultAliases?.aliasesByTable
+      );
       joins = joinSql;
       columns = [...columns, ...joinColumns];
     }
 
-    // 3. WHERE
-    const where = this.parseWhere(options.where);
+    // 3. WHERE (calificado con model.tableName solo si hay includes para evitar ambigüedades)
+    const where = this.parseWhere(options.where, hasIncludes ? model.tableName : null);
     const whereClause = where.sql ? ` WHERE ${where.sql}` : '';
 
     // 4. ORDER BY
@@ -98,10 +128,7 @@ export class QueryGenerator {
   }
 
   _logSql(context, sql, params) {
-    console.log(`\n[QueryGenerator:${context}]`);
-    console.log('SQL:', sql);
-    console.log('Params:', params);
-    console.log('---');
+    this.dialect?.logger?.debug?.(`[QueryGenerator:${context}]`, { sql, params });
   }
 
   /**
@@ -145,7 +172,7 @@ export class QueryGenerator {
    * Parsea objeto where a SQL + params
    * Soporta operadores de Op, nesting AND/OR, y valores especiales (null, arrays)
    */
-  parseWhere(where) {
+  parseWhere(where, defaultTableName = null) {
     if (!where || Object.keys(where).length === 0) {
       return { sql: '', params: [] };
     }
@@ -156,20 +183,26 @@ export class QueryGenerator {
     for (const [key, value] of Object.entries(where)) {
       // Operadores lógicos especiales
       if (key === Op.and || key === '$and') {
-        const subConditions = value.map(w => this.parseWhere(w));
+        const subConditions = value.map(w => this.parseWhere(w, defaultTableName));
         conditions.push(`(${subConditions.map(c => c.sql).filter(s => s).join(' AND ')})`);
         subConditions.forEach(c => params.push(...c.params));
         continue;
       }
       if (key === Op.or || key === '$or') {
-        const subConditions = value.map(w => this.parseWhere(w));
+        const subConditions = value.map(w => this.parseWhere(w, defaultTableName));
         conditions.push(`(${subConditions.map(c => c.sql).filter(s => s).join(' OR ')})`);
         subConditions.forEach(c => params.push(...c.params));
         continue;
       }
 
+      // Si hay defaultTableName y el campo no tiene punto ni es literal/función, calificarlo
+      let fieldKey = key;
+      if (defaultTableName && !key.includes('.') && !key.startsWith('$')) {
+        fieldKey = `${defaultTableName}.${key}`;
+      }
+
       // Campo normal con posible operador
-      const condition = this._parseCondition(key, value);
+      const condition = this._parseCondition(fieldKey, value);
       if (condition.sql) {
         conditions.push(condition.sql);
         params.push(...condition.params);
@@ -294,12 +327,103 @@ export class QueryGenerator {
   }
 
   /**
+   * Assigns a short, deterministic alias prefix to each result table.
+   * Prefixes retain table-name characters and are unique within the SELECT.
+   */
+  _buildResultTableAliases(model, includes) {
+    const tableNames = [model.tableName];
+    const collect = (parentModel, nestedIncludes) => {
+      for (const include of nestedIncludes) {
+        const targetModel = include.model || include;
+        tableNames.push(targetModel.tableName);
+        if (include.include) collect(targetModel, include.include);
+      }
+    };
+    collect(model, includes);
+
+    const aliases = new Map();
+    const used = new Set();
+    for (const tableName of tableNames) {
+      if (aliases.has(tableName)) continue;
+      const words = String(tableName).split(/[^a-zA-Z0-9]+/).filter(Boolean);
+      const readable = (words.map(word => word.slice(0, 3)).join('') || 'T').toUpperCase();
+      const base = readable.slice(0, 8);
+      let prefix = base;
+      let index = 2;
+      while (used.has(prefix)) {
+        const suffix = String(index++);
+        prefix = `${base.slice(0, 8 - suffix.length)}${suffix}`;
+      }
+      used.add(prefix);
+      aliases.set(tableName, prefix);
+    }
+    return aliases;
+  }
+
+  /** Builds a readable result-column alias, capped at Firebird's 31-character identifier limit. */
+  _buildResultColumnAlias(tablePrefix, field) {
+    const prefix = String(tablePrefix || 'T').replace(/[^a-zA-Z0-9_$]/g, '').slice(0, 8) || 'T';
+    const normalizedField = String(field).replace(/[^a-zA-Z0-9_$]/g, '_');
+    const availableFieldLength = Math.max(1, 31 - prefix.length - 1);
+    return `${prefix}_${normalizedField.slice(0, availableFieldLength)}`;
+  }
+
+  /** Builds unique aliases for every selected table column, preserving table/attribute order. */
+  _buildResultColumnAliases(model, includes) {
+    const tableAliases = this._buildResultTableAliases(model, includes);
+    const aliasesByTable = new Map();
+    const usedAliases = new Set();
+    const visit = (currentModel, currentIncludes) => {
+      const fields = Object.entries(currentModel.attributes || {}).map(
+        ([attributeName, attribute]) => attribute?.field || attributeName
+      );
+      aliasesByTable.set(currentModel.tableName, new Map());
+      for (const field of fields) {
+        const alias = this._buildUniqueResultColumnAlias(
+          tableAliases.get(currentModel.tableName),
+          field,
+          usedAliases
+        );
+        aliasesByTable.get(currentModel.tableName).set(field, alias);
+      }
+
+      for (const include of currentIncludes) {
+        const targetModel = include.model || include;
+        visit(targetModel, include.include || []);
+      }
+    };
+    visit(model, includes);
+    return { tableAliases, aliasesByTable };
+  }
+
+  /** Adds a numeric suffix until the generated column alias is unique in this SELECT. */
+  _buildUniqueResultColumnAlias(tablePrefix, field, usedAliases) {
+    const baseAlias = this._buildResultColumnAlias(tablePrefix, field);
+    let alias = baseAlias;
+    let index = 2;
+
+    while (usedAliases.has(alias.toUpperCase())) {
+      const suffix = `_${index++}`;
+      alias = `${baseAlias.slice(0, 31 - suffix.length)}${suffix}`;
+    }
+
+    usedAliases.add(alias.toUpperCase());
+    return alias;
+  }
+
+  /**
    * Construye JOINs desde include usando la metadata de Association
    * Soporta dos formatos:
    *   1. include: [Post] (modelo directo)
    *   2. include: [{ model: Post, as: 'posts', required: true }] (objeto de opciones)
    */
-  _buildJoins(model, includes) {
+  _buildJoins(
+    model,
+    includes,
+    resultTableAliases = this._buildResultTableAliases(model, includes),
+    usedResultColumnAliases = new Set(),
+    resultAliasesByTable = null
+  ) {
     let joinSql = '';
     const joinColumns = [];
 
@@ -320,8 +444,6 @@ export class QueryGenerator {
         }
       }
 
-      console.log('[DEBUG _buildJoins]', { model: model.name, targetModel: targetModel.name, optionsAs: options.as, found: !!association, assocType: association?.constructor.name });
-
       if (!association) {
         throw new Error(
           `Asociación no definida: ${model.name} -> ${options.as || targetModel.name}. ` +
@@ -340,8 +462,6 @@ export class QueryGenerator {
         const sourcePk = association.sourceKey || 'id';
         const targetPk = association.targetKey || 'id';
 
-        console.log('[DEBUG BelongsToMany assoc]', { throughTable, sourceFk, targetFk, sourcePk, targetPk });
-
         // JOIN 1: source -> through
         joinSql += ` ${joinType} ${throughTable} ON ${model.tableName}.${sourcePk} = ${throughTable}.${sourceFk}`;
         // JOIN 2: through -> target
@@ -354,21 +474,33 @@ export class QueryGenerator {
         joinSql += ` ${joinType} ${targetModel.tableName} ON ${joinCondition}`;
       } else {
         const joinCondition = association.getJoinCondition();
-        console.log('[DEBUG association]', association.constructor.name, joinCondition);
         joinSql += ` ${joinType} ${targetModel.tableName} ON ${joinCondition}`;
       }
 
       this._logSql('JOIN', joinSql, []);
 
-      // Columnas del modelo relacionado
+      // Columnas del modelo relacionado, con alias cortos y deterministas.
       const attrs = options.attributes || Object.keys(targetModel.attributes);
       for (const attr of attrs) {
-        joinColumns.push(`${targetModel.tableName}.${attr} AS "${targetModel.tableName}.${attr}"`);
+        const field = targetModel.attributes[attr]?.field || attr;
+        const alias = resultAliasesByTable?.get(targetModel.tableName)?.get(field)
+          || this._buildUniqueResultColumnAlias(
+            resultTableAliases.get(targetModel.tableName),
+            field,
+            usedResultColumnAliases
+          );
+        joinColumns.push(`${targetModel.tableName}.${attr} AS "${alias}"`);
       }
 
       // Nested includes (recursividad)
       if (options.include) {
-        const nested = this._buildJoins(targetModel, options.include);
+        const nested = this._buildJoins(
+          targetModel,
+          options.include,
+          resultTableAliases,
+          usedResultColumnAliases,
+          resultAliasesByTable
+        );
         joinSql += nested.joinSql;
         joinColumns.push(...nested.joinColumns);
       }

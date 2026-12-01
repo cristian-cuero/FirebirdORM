@@ -1,8 +1,4 @@
 import { Model } from './model.js';
-import { HasMany } from './associations/has-many.js';
-import { BelongsTo } from './associations/belongs-to.js';
-import { HasOne } from './associations/has-one.js';
-import { BelongsToMany } from './associations/belongs-to-many.js';
 
 /**
  * Define un nuevo modelo en el sistema.
@@ -38,23 +34,8 @@ export function defineModel(sequelize, name, attributes, options = {}) {
       return sequelize;
     }
 
-    // Métodos de asociación - Usan Map para consistencia
-    static hasMany(target, options = {}) {
-      const assoc = new HasMany(this, target, options);
-      this.associations.set(assoc.as, assoc);
-    }
-    static belongsTo(target, options = {}) {
-      const assoc = new BelongsTo(this, target, options);
-      this.associations.set(assoc.as, assoc);
-    }
-    static hasOne(target, options = {}) {
-      const assoc = new HasOne(this, target, options);
-      this.associations.set(assoc.as, assoc);
-    }
-    static belongsToMany(target, options = {}) {
-      const assoc = new BelongsToMany(this, target, options);
-      this.associations.set(assoc.as, assoc);
-    }
+    // Heredar los métodos de asociación de Model para registrar relaciones
+    // y crear sus accessors dinámicos (getX/addX/setX, etc.).
   }
 
   // Inicializamos almacenamiento de asociaciones como Map
