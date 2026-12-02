@@ -481,9 +481,9 @@ describe('QueryGenerator', () => {
 
     test('LIMIT + OFFSET en FB 2.5 usa ROWS ... TO ...', () => {
       const result = generator.selectQuery(model, { limit: 10, offset: 20 });
-      expect(result.sql).toContain('ROWS ? TO ?');
-      // ROWS 21 TO 30 (1-based)
-      expect(result.params).toEqual([21, 30]);
+      expect(result.sql).toContain('ROWS 21 TO 30');
+      // ROWS 21 TO 30 (1-based), sin parámetros de paginación.
+      expect(result.params).toEqual([]);
     });
   });
 
