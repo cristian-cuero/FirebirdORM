@@ -479,6 +479,47 @@ describe('QueryGenerator', () => {
     });
   });
 
+  describe('selectQuery - Paginación directa con asociaciones', () => {
+    test('HasMany + limit aplica FIRST directamente al SELECT con JOIN', () => {
+      const result = generator.selectQuery(model, {
+        include: [{ model: model.associations.posts.targetModel, as: 'posts' }],
+        limit: 10,
+        order: [['id', 'ASC']]
+      });
+
+      expect(result.sql).toMatch(/^SELECT FIRST \\?/);
+      expect(result.sql).toContain('LEFT JOIN posts');
+      expect(result.sql).not.toContain(' IN (SELECT');
+      expect(result.sql).toContain('ORDER BY users.id ASC');
+      expect(result.params).toEqual([10]);
+    });
+
+    test('BelongsTo + limit también aplica FIRST directamente al SELECT con JOIN', () => {
+      const result = generator.selectQuery(model, {
+        include: [{ model: model.associations.Post.targetModel, as: 'Post' }],
+        limit: 10,
+        order: [['id', 'ASC']]
+      });
+
+      expect(result.sql).toMatch(/^SELECT FIRST \\?/);
+      expect(result.sql).toContain('LEFT JOIN posts');
+      expect(result.sql).not.toContain(' IN (SELECT');
+      expect(result.params).toEqual([10]);
+    });
+
+    test('HasMany + limit + where mantiene el orden de parámetros', () => {
+      const result = generator.selectQuery(model, {
+        where: { active: 1 },
+        include: [{ model: model.associations.posts.targetModel, as: 'posts' }],
+        limit: 10
+      });
+
+      expect(result.sql).toMatch(/^SELECT FIRST \\?/);
+      expect(result.sql).toContain('WHERE users.active = ?');
+      expect(result.params).toEqual([10, 1]);
+    });
+  });
+
   describe('countQuery', () => {
     test('COUNT(*) simple', () => {
       const result = generator.countQuery(model, {});
