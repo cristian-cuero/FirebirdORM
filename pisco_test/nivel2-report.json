@@ -1,0 +1,31 @@
+{
+  "mode": "read-only",
+  "timestamp": "2026-12-02T13:33:29.231Z",
+  "tableCounts": {
+    "TBLFALLECIDO": 271744,
+    "TBLORDENSERVICIO": 3018787,
+    "TBLABONOS": 337793,
+    "TBLPRESTACION": 271743
+  },
+  "fkValidation": {
+    "orderContractExists": true,
+    "paymentContractExists": true,
+    "benefitContractExists": true,
+    "orderIdAvailable": false,
+    "paymentIdAvailable": false,
+    "benefitIdAvailable": false
+  },
+  "operatorTests": {
+    "likeMatches": 271744,
+    "inMatches": 2,
+    "rangeMatches": 271681
+  },
+  "performance": {
+    "countTime": 2874,
+    "readTime": 77,
+    "fkTime": 161,
+    "whereTime": 2743,
+    "orderTime": 1468,
+    "totalTime": 7323
+  }
+}

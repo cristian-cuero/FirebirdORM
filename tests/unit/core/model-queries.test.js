@@ -133,7 +133,7 @@ describe('Model read queries', () => {
 
       expect(events).toEqual(['before', 'after']);
       expect(sequelize.query).toHaveBeenCalledWith(
-        'INSERT INTO create_users (name) VALUES (?)',
+        'INSERT INTO create_users (name) VALUES (?) RETURNING id',
         ['Modified'],
         { transaction }
       );
@@ -207,7 +207,7 @@ describe('Model read queries', () => {
 
       expect(events).toEqual(['before', 'after']);
       expect(sequelize.query).toHaveBeenCalledWith(
-        'INSERT INTO save_users (name) VALUES (?)',
+        'INSERT INTO save_users (name) VALUES (?) RETURNING id',
         ['From hook'],
         { transaction }
       );

@@ -14,9 +14,25 @@ export class QueryGenerator {
    * INSERT query
    */
   insertQuery(model, data) {
-    const keys = Object.keys(data);
-    const sql = `INSERT INTO ${model.tableName} (${keys.join(', ')}) VALUES (${keys.map(() => '?').join(', ')})`;
-    return { sql, params: Object.values(data) };
+    const pk = model.primaryKeyAttribute;
+    const pkField = model.attributes[pk]?.field || pk;
+
+    const filteredData = { ...data };
+    let omitPkInInsert = false;
+    if (pk && (filteredData[pk] === undefined || filteredData[pk] === null) && (filteredData[pkField] === undefined || filteredData[pkField] === null)) {
+      delete filteredData[pk];
+      delete filteredData[pkField];
+      omitPkInInsert = true;
+    }
+
+    const keys = Object.keys(filteredData);
+    let sql = `INSERT INTO ${model.tableName} (${keys.join(', ')}) VALUES (${keys.map(() => '?').join(', ')})`;
+
+    if (omitPkInInsert && pkField) {
+      sql += ` RETURNING ${pkField}`;
+    }
+
+    return { sql, params: Object.values(filteredData) };
   }
 
   /**
@@ -99,30 +115,54 @@ export class QueryGenerator {
     const orderClause = this._buildOrderClause(model, options.order);
 
     // 5. LIMIT/OFFSET (paginación)
-    const pagination = this._buildPagination(options.limit, options.offset);
+    // Si hay include + limit, necesitamos subquery para aplicar el limit solo al modelo principal
+    const needsSubquery = hasIncludes && (options.limit || options.offset);
 
-    // 6. Construcción final
-    // Determinamos el lugar de la paginación según el tipo
-    let sql = `SELECT ${columns.join(', ')} FROM ${model.tableName}${joins}${whereClause}${orderClause}`;
-
-    this._logSql('SELECT', sql, [...where.params]);
-
+    let sql;
     let params = [...where.params]; // Parámetros base (WHERE)
 
-    if (pagination.sql) {
-      const pagSql = pagination.sql.trim();
-      // Si es FIRST/SKIP, va después de SELECT
-      if (pagSql.startsWith('FIRST') || pagSql.startsWith('SKIP')) {
-        sql = sql.replace('SELECT', `SELECT ${pagSql}`);
-        // Parámetros de paginación van PRIMERO (antes de WHERE)
-        params = [...pagination.params, ...params];
-      } else {
-        // Si es ROWS o OFFSET/FETCH, va al final
-        sql += ` ${pagSql}`;
-        // Parámetros de paginación van AL FINAL (después de WHERE)
-        params = [...params, ...pagination.params];
+    if (needsSubquery) {
+      // Estrategia con subquery: limitar el modelo principal antes del JOIN
+      const pagination = this._buildPagination(options.limit, options.offset);
+      const pkField = model.attributes[model.primaryKeyAttribute]?.field || model.primaryKeyAttribute;
+
+      // Subquery: SELECT PK FROM tabla WHERE ... ORDER BY ... LIMIT/OFFSET
+      let subquerySql = `SELECT ${pkField} FROM ${model.tableName}${whereClause}${orderClause}`;
+      let subqueryParams = [...where.params];
+
+      if (pagination.sql) {
+        const pagSql = pagination.sql.trim();
+        if (pagSql.startsWith('FIRST') || pagSql.startsWith('SKIP')) {
+          subquerySql = subquerySql.replace('SELECT', `SELECT ${pagSql}`);
+          subqueryParams = [...pagination.params, ...subqueryParams];
+        } else {
+          subquerySql += ` ${pagSql}`;
+          subqueryParams = [...subqueryParams, ...pagination.params];
+        }
+      }
+
+      // Query principal: SELECT cols FROM tabla WHERE PK IN (subquery) + JOINs
+      sql = `SELECT ${columns.join(', ')} FROM ${model.tableName}${joins} WHERE ${model.tableName}.${pkField} IN (${subquerySql})`;
+      params = subqueryParams;
+
+    } else {
+      // Estrategia normal: sin subquery
+      const pagination = this._buildPagination(options.limit, options.offset);
+      sql = `SELECT ${columns.join(', ')} FROM ${model.tableName}${joins}${whereClause}${orderClause}`;
+
+      if (pagination.sql) {
+        const pagSql = pagination.sql.trim();
+        if (pagSql.startsWith('FIRST') || pagSql.startsWith('SKIP')) {
+          sql = sql.replace('SELECT', `SELECT ${pagSql}`);
+          params = [...pagination.params, ...params];
+        } else {
+          sql += ` ${pagSql}`;
+          params = [...params, ...pagination.params];
+        }
       }
     }
+
+    this._logSql('SELECT', sql, params);
 
     return { sql, params };
   }
@@ -489,7 +529,7 @@ export class QueryGenerator {
             field,
             usedResultColumnAliases
           );
-        joinColumns.push(`${targetModel.tableName}.${attr} AS "${alias}"`);
+        joinColumns.push(`${targetModel.tableName}.${field} AS "${alias}"`);
       }
 
       // Nested includes (recursividad)

@@ -29,31 +29,49 @@ export class Model {
    * @param {object} values - Datos iniciales de la instancia
    */
   constructor(values = {}) {
-    // Normalizar claves a minúsculas para acceso case-insensitive y traducir
-    // nombres físicos de columna (field) al atributo lógico del modelo.
+    // Normalizar claves y traducir nombres físicos de columna (field) al atributo canónico del modelo.
     this.dataValues = {};
     const attributes = this.constructor.attributes || {};
     const fieldsToAttributes = new Map();
     for (const [attributeName, attribute] of Object.entries(attributes)) {
       const physicalField = attribute?.field || attributeName;
-      fieldsToAttributes.set(physicalField.toLowerCase(), attributeName.toLowerCase());
-      fieldsToAttributes.set(attributeName.toLowerCase(), attributeName.toLowerCase());
+      fieldsToAttributes.set(physicalField.toLowerCase(), attributeName);
+      fieldsToAttributes.set(attributeName.toLowerCase(), attributeName);
     }
 
     for (const key in values) {
       let normalizedKey = key.toLowerCase();
       // Para alias cualificado "tabla.campo", usar la última parte como campo.
       if (normalizedKey.includes('.')) normalizedKey = normalizedKey.split('.').pop();
-      normalizedKey = fieldsToAttributes.get(normalizedKey) || normalizedKey;
-      this.dataValues[normalizedKey] = values[key];
+      const attributeName = fieldsToAttributes.get(normalizedKey) || key;
+      this.dataValues[attributeName] = values[key];
+    }
+
+    // Aplicar valores por defecto (defaultValue) si no vienen en values
+    for (const [attributeName, attribute] of Object.entries(attributes)) {
+      const val = this.dataValues[attributeName];
+      if ((val === undefined || val === null) && attribute?.defaultValue !== undefined) {
+        this.dataValues[attributeName] = typeof attribute.defaultValue === 'function'
+          ? attribute.defaultValue()
+          : attribute.defaultValue;
+      }
     }
 
     // Proxy para acceder a dataValues directamente como propiedades (case-insensitive)
     return new Proxy(this, {
       get(target, prop) {
         if (prop in target) return target[prop];
-        // Buscar en dataValues normalizado a minúsculas
-        return target.dataValues[prop.toString().toLowerCase()];
+        if (typeof prop === 'string' && Object.prototype.hasOwnProperty.call(target.dataValues, prop)) {
+          return target.dataValues[prop];
+        }
+        // Buscar en dataValues de forma case-insensitive
+        const lowerProp = prop.toString().toLowerCase();
+        for (const [key, val] of Object.entries(target.dataValues)) {
+          if (key.toLowerCase() === lowerProp) {
+            return val;
+          }
+        }
+        return undefined;
       },
       set(target, prop, value) {
         if (prop in target) {
@@ -89,8 +107,12 @@ export class Model {
    */
   validate() {
     const attributes = this.constructor.attributes;
+    const pk = this.constructor.primaryKeyAttribute;
 
     for (const [attrName, attrDef] of Object.entries(attributes)) {
+      // Clave primaria generada por la BD se omite de validación allowNull obligatoria
+      if (attrName === pk) continue;
+
       const value = this.dataValues[attrName];
 
       // Validación allowNull
@@ -108,11 +130,26 @@ export class Model {
       await this.triggerHook('beforeCreate', values, options);
 
       const instance = new this(values);
-      // Validar antes de insertar
+      // Validar siempre antes de insertar
       instance.validate();
 
       const { sql, params } = this.sequelize.dialect.queryGenerator.insertQuery(this, values);
-      await this.sequelize.query(sql, params, { transaction: options.transaction });
+      const result = await this.sequelize.query(sql, params, { transaction: options.transaction });
+
+      // Si la BD regresó el PK generado (vía RETURNING), asignarlo a la instancia
+      if (result) {
+        const row = Array.isArray(result) ? result[0] : result;
+        if (row && typeof row === 'object') {
+          const pk = this.primaryKeyAttribute;
+          const pkField = this.attributes[pk]?.field || pk;
+          for (const [key, val] of Object.entries(row)) {
+            if (key.toUpperCase() === pk.toUpperCase() || key.toUpperCase() === pkField.toUpperCase()) {
+              instance.dataValues[pk.toLowerCase()] = val;
+              instance[pk] = val;
+            }
+          }
+        }
+      }
 
       await this.triggerHook('afterCreate', instance, options);
       return instance;

@@ -70,8 +70,8 @@ export class NodeFirebirdAdapter extends IDriverAdapter {
         // Verificar si el driver soporta prepared statements (db.prepare)
         const supportsPrepare = typeof db.prepare === 'function';
 
-        // Si no hay soporte para prepare O cache deshabilitado -> query directo
-        if (!supportsPrepare || !this.cacheEnabled) {
+        // Si la consulta contiene RETURNING o no hay support/cache -> query directo
+        if (sql.toUpperCase().includes('RETURNING') || !supportsPrepare || !this.cacheEnabled) {
           return this._executeQueryDirect(db, sql, safeParams, resCb, rejCb);
         }
 

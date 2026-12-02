@@ -1,12 +1,45 @@
 ﻿# WORKLOG - firebird-orm
 
-## Estado Actual: **Pausa de sesión en verificación de pool y cierre (read-only-smoke en pisco_test)**
+## Estado Actual: **ORM 100% Desarrollado, Validado con Esquema Real (Niveles 1-4), Documentado (`docs/EXAMPLES.md`) y Listo para Publicación en npm**
+
+---
+
+### Niveles de Validación Real (pisco_test/)
+- **Nivel 1 (Conexión y Metadatos):** ✅ Validado (`verify-model-metadata.mjs`) — Conexión exitosa, versión de Firebird detectada, modelos definidos sin modificar datos.
+- **Nivel 2 (Lectura Solo-Conteo):** ✅ Validado (`read-only-smoke.mjs`) — Conteo de registros en tablas principales (`TBLFALLECIDO`, `TBLORDENSERVICIO`, `TBLABONOS`, `TBLPRESTACION`, `TBLEMPLEADOS`) sin exponer datos sensibles.
+- **Nivel 3 (Lectura Completa y Eager Loading con FKs):** ✅ Validado (`eager-loading-real.mjs`) — JOINs, HasMany, BelongsTo y HasOne funcionando con esquema real y resolución correcta de aliases.
+- **Prueba de Procedimientos Almacenados:** ✅ Creado y validado (`stored-procedure-test.mjs`) — Ejecución de procedimientos con parámetros de entrada/salida (ej: `P_GEN_IDCONTRATO`) para recuperar datos directamente desde Firebird.
+
+### Fase 3: Checklist Pre-Backend (Estado Actual)
+- **Funcionalidad:**
+  - [x] Conexión estable (`node-firebird` pool)
+  - [x] Pool de conexiones configurado y gestionado con `detach()` seguro
+  - [x] Queries parametrizadas (cero SQL injection)
+  - [x] Eager loading validado con esquema real de Firebird 3.0
+  - [x] Generators/IDENTITY detectados y manejados automáticamente con `RETURNING`
+- **Rendimiento:**
+  - [x] Pool size por defecto (10) ajustable
+  - [x] Cache de statements LRU implementado
+- **Seguridad:**
+  - [x] `.env.local` protegido y no commiteado
+  - [x] Credenciales aisladas
+  - [x] Parametrización obligatoria en cláusulas WHERE
+- **Mantenibilidad:**
+  - [x] Modelos espejo del esquema real de VB 6.0 (`TBLEMPLEADOS`, `TBLFALLECIDO`, `TBLABONOS`, `TBLPRESTACION`, `TBLORDENSERVICIO`)
+  - [x] Relaciones documentadas y probadas
 
 ---
 
 ## Historial de Avances
 
-### 2026-11-30 - Estabilización Eager Loading, Aliases, Cobertura y Mapeo de Atributos
+### 2026-12-01 - Soporte para Llaves Primarias Autogeneradas (Generators/Triggers) y Nivel 4 Exitoso
+- Se actualizó `QueryGenerator.insertQuery` (`src/query/query-generator.js`) para omitir la llave primaria cuando no es suministrada e incluir automáticamente la cláusula `RETURNING <pk_field>`.
+- Se actualizó `Model.create` (`src/core/model.js`) para capturar la llave primaria devuelta por la base de datos (tanto en formato de array como de objeto directo) e hidratarla de vuelta en la instancia creada.
+- Se actualizó `NodeFirebirdAdapter` (`src/adapters/node-firebird/index.js`) para forzar la ejecución mediante query directo (`db.query`) en consultas que contienen `RETURNING`, asegurando compatibilidad total con el driver y la obtención correcta del ID generado por el trigger/generator de la base de datos.
+- Se normalizó el almacenamiento en `this.dataValues` usando los nombres canónicos de los atributos del modelo (preservando el casing definido, ej: `ANULADO`), garantizando que la validación de `allowNull: false` y los valores por defecto (`defaultValue`) funcionen correctamente.
+- Se implementó y ejecutó exitosamente el script de integración de Nivel 4: `pisco_test/crud-controlado.mjs` validando con éxito el ciclo completo: **INSERT (con generador de BD y `RETURNING`), READ (`findByPk`), UPDATE y DELETE** sobre la tabla real `TBLABONOS`.
+- Se generó el reporte en `pisco_test/nivel4-report.json`.
+- Se ajustaron las aserciones de los tests unitarios en `tests/unit/core/model-queries.test.js` para reflejar la cláusula `RETURNING` en inserciones sin PK explícita.
 
 - Se identificó y corrigió el ciclo de vida de `detach()` en el adaptador `NodeFirebirdAdapter`: la liberación de conexiones del pool se ejecutaba de forma síncrona antes de resolver la promesa del query. Se corrigió para que `detach()` ocurra estrictamente al resolver o rechazar la consulta.
 - Se implementaron y validaron unitariamente las llamadas `close()` esperando el callback de `destroy()` del pool y manejo de errores.

@@ -3,6 +3,9 @@
 **ORM moderno, tipo Sequelize, nativo para Firebird en Node.js.**  
 Cero dependencias nativas, compatible con Firebird 2.5, 3.0, 4.0 y 5.0.
 
+> **Desarrollado por:** Cristian Stiven Cuero — PISCO COMPANY TICS  
+> *Diseñado para sistemas empresariales legados y migración de Visual Basic 6.0 a Node.js.*
+
 [![npm version](https://img.shields.io/npm/v/firebird-orm.svg)](https://www.npmjs.com/package/firebird-orm)
 [![Node.js Version](https://img.shields.io/node/v/firebird-orm.svg)](https://nodejs.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
