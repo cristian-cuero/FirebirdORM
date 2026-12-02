@@ -571,7 +571,6 @@ describe('QueryGenerator', () => {
       });
 
       expect(result.sql).toMatch(/^SELECT FIRST 10/);
-      expect(result.params).toEqual([]);
       expect(result.sql).toContain('WHERE users.active = ?');
       expect(result.params).toEqual([1]);
     });
