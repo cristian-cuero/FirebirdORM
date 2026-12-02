@@ -139,16 +139,7 @@ export class NodeFirebirdAdapter extends IDriverAdapter {
 
       // Normalizar resultados
       if (Array.isArray(result)) {
-        result = result.map(row => {
-          const newRow = { ...row };
-          for (const key in newRow) {
-            const val = newRow[key];
-            if (Buffer.isBuffer(val)) {
-              newRow[key] = val.toString('utf8');
-            }
-          }
-          return newRow;
-        });
+        result = result.map(row => ({ ...row }));
       }
       resolve(result);
     });
@@ -165,14 +156,7 @@ export class NodeFirebirdAdapter extends IDriverAdapter {
         if (err) return reject(err);
 
         if (Array.isArray(result)) {
-          result = result.map(row => {
-            const newRow = { ...row };
-            for (const key in newRow) {
-              const val = newRow[key];
-              if (Buffer.isBuffer(val)) newRow[key] = val.toString('utf8');
-            }
-            return newRow;
-          });
+          result = result.map(row => ({ ...row }));
         }
         resolve(result);
       });
@@ -188,11 +172,7 @@ export class NodeFirebirdAdapter extends IDriverAdapter {
       if (err) return reject(err);
 
       if (Array.isArray(result)) {
-        result = result.map(row => {
-          const newRow = { ...row };
-          for (const key in newRow) newRow[key] = newRow[key];
-          return newRow;
-        });
+        result = result.map(row => ({ ...row }));
       }
       resolve(result);
     });
