@@ -270,3 +270,8 @@ Todas las operaciones que deban confirmarse o revertirse juntas deben recibir la
 ## Licencia
 
 MIT. Consulta el archivo [LICENSE](LICENSE).
+
+Hecho con ❤️
+Por Cristian Stiven Cuero
+
+Con dedicación, pasión y amor por el código.
