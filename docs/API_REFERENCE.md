@@ -1,821 +1,560 @@
-# Referencia Técnica de la API - firebird-orm
+# Referencia de API de FirebirdORM
 
-Guía exhaustiva para desarrolladores que necesitan dominar cada aspecto del ORM: configuración, modelos, tipos de datos, consultas, relaciones y extensibilidad.
+Esta guía explica los conceptos y métodos principales de FirebirdORM. Está escrita para desarrolladores que conocen JavaScript, pero que pueden no haber utilizado antes este ORM.
 
----
+> **Importante:** FirebirdORM está en desarrollo. La API está inspirada en Sequelize, pero no es una implementación idéntica. Comprueba los ejemplos contra la versión del código que estás utilizando y valida las funciones dependientes del servidor en tu versión de Firebird.
 
-## 1. Instancia Principal: `Sequelize`
+## Contenido
 
-### Constructor
+1. [Conceptos básicos](#1-conceptos-básicos)
+2. [Conexión](#2-conexión)
+3. [Definir un modelo](#3-definir-un-modelo)
+4. [Claves primarias manuales y autogeneradas](#4-claves-primarias-manuales-y-autogeneradas)
+5. [Tipos de datos](#5-tipos-de-datos)
+6. [Consultas](#6-consultas)
+7. [Insertar, actualizar y eliminar](#7-insertar-actualizar-y-eliminar)
+8. [SQL nativo](#8-sql-nativo)
+9. [Transacciones](#9-transacciones)
+10. [Relaciones](#10-relaciones)
+11. [Validaciones y hooks](#11-validaciones-y-hooks)
+12. [Buenas prácticas para bases heredadas](#12-buenas-prácticas-para-bases-heredadas)
+
+## 1. Conceptos básicos
+
+- **Base de datos:** contiene tablas, columnas, índices, triggers y procedimientos almacenados de Firebird.
+- **Modelo:** clase JavaScript que representa una tabla.
+- **Atributo:** propiedad declarada en un modelo que representa una columna.
+- **Instancia:** objeto que representa una fila concreta.
+- **Consulta:** operación que lee o modifica datos.
+- **Asociación:** relación entre dos modelos, por ejemplo un contrato y sus órdenes.
+
+El ORM traduce operaciones sobre modelos a sentencias SQL de Firebird. No crea ni modifica automáticamente una tabla existente solo por definir un modelo.
+
+## 2. Conexión
+
+### 2.1 Crear la instancia
+
+En un proyecto que ya tenga instalado el paquete:
+
 ```javascript
 import { Sequelize } from 'firebird-orm';
 
-const sequelize = new Sequelize(config);
-```
-
-### Objeto de Configuración (`config`)
-
-| Parámetro | Tipo | Requerido | Default | Descripción |
-| :--- | :--- | :--- | :--- | :--- |
-| `host` | `string` | ✅ | - | IP o hostname del servidor Firebird. |
-| `port` | `number` | ❌ | `3050` | Puerto TCP (3050 estándar, 3053 FB 2.5 clásico). |
-| `database` | `string` | ✅ | - | Ruta absoluta al archivo `.fdb` en el servidor. |
-| `user` | `string` | ✅ | - | Usuario (ej. `SYSDBA`). |
-| `password` | `string` | ✅ | - | Contraseña. |
-| `pool` | `object` | ❌ | ver abajo | Configuración del pool de conexiones. |
-| `dialectOptions` | `object` | ❌ | `{}` | Opciones específicas del dialecto Firebird. |
-| `logging` | `function\|boolean` | ❌ | `false` | Función `(sql, params, duration) => {}` o `true` (console.log). |
-| `benchmark` | `boolean` | ❌ | `false` | Mide tiempo de ejecución de queries. |
-
-#### Configuración del Pool (`pool`)
-```javascript
-pool: {
-  min: 0,              // Mínimo conexiones abiertas
-  max: 10,             // Máximo conexiones concurrentes
-  idle: 10000,         // Ms antes de cerrar conexión inactiva
-  acquire: 30000,      // Ms max esperando conexión libre
-  evictionRunIntervalMillis: 15000 // Intervalo limpieza conexiones zombies
-}
-```
-
-#### Opciones de Dialecto (`dialectOptions`)
-```javascript
-dialectOptions: {
-  forceVersion: '3.0', // Forzar versión: '2.5', '3.0', '4.0', '5.0' (skip auto-detect)
-  // Opciones futuras: charset, timezone, etc.
-}
-```
-
-### Métodos de Instancia
-
-| Método | Retorno | Descripción |
-| :--- | :--- | :--- |
-| `init()` | `Promise<void>` | **Obligatorio**. Conecta, detecta versión FB y valida capacidades. |
-| `define(name, attrs, opts)` | `Model` | Define y registra un modelo. |
-| `queryRaw(sql, opts)` | `Promise<Array>` | Ejecuta SQL nativo parametrizado (ver Sección 7). |
-| `query(sql, params, opts)` | `Promise<Array>` | Alias legacy para `queryRaw`. |
-| `close()` | `Promise<void>` | Cierra pool y libera recursos. |
-| `transaction()` | `Promise<Transaction>` | Inicia transacción (ver Sección 5). |
-
-### Propiedades de Instancia
-*   `sequelize.version` (`string`): Versión detectada (ej. `'3.0.10'`).
-*   `sequelize.dialect.capabilities` (`object`): Flags de features (`identityColumns`, `booleanType`, `returningClause`, `windowFunctions`).
-*   `sequelize.models` (`object`): Registro de modelos definidos (`{ User: Model, ... }`).
-
----
-
-## 2. Definición de Modelos (`sequelize.define`)
-
-```javascript
-const Model = sequelize.define('ModelName', attributes, options);
-```
-
-### 2.1 Definición de Atributos (`attributes`)
-
-Cada clave es el nombre de la propiedad en **JavaScript (camelCase)**. El valor es un objeto de configuración:
-
-```javascript
-{
-  // Nombre en JS: 'email'
-  email: {
-    type: DataTypes.STRING(100),   // Tipo de dato (ver Sección 3)
-    field: 'EMAIL',                // Nombre real en BD (snake_case/UPPERCASE)
-    primaryKey: false,             // ¿Es PK?
-    allowNull: false,              // NOT NULL constraint + validación
-    unique: true,                  // UNIQUE constraint + validación
-    defaultValue: 'default@test.com', // Valor por defecto (DB + JS)
-    validate: {                    // Validaciones JS (ver Sección 4)
-      isEmail: true,
-      len: [5, 100]
-    },
-    comment: 'Email del usuario',  // Comentario en DDL (CREATE TABLE)
-    get() { return this.getDataValue('email').toLowerCase(); }, // Getter personalizado
-    set(val) { this.setDataValue('email', val.trim()); } // Setter personalizado
-  }
-}
-```
-
-#### Opciones Comunes del Atributo
-| Opción | Tipo | Descripción |
-| :--- | :--- | :--- |
-| `type` | `DataTypes` | **Obligatorio**. Ver Sección 3. |
-| `field` | `string` | Nombre de columna en Firebird. Si omitido, se usa la clave del atributo (convertido según convención). |
-| `primaryKey` | `boolean` | Marca como Primary Key. |
-| `autoGenerated` | `boolean` | Indica que la clave primaria es auto-generada por la base de datos (Generadores/Triggers o IDENTITY). Implica `primaryKey: true`. |
-| `allowNull` | `boolean` | `false` = `NOT NULL` en DDL + validación automática antes de `save()`. Default: `true`. |
-| `defaultValue` | `any` | Valor por defecto. Acepta literales, `DataTypes.NOW`, `DataTypes.LITERAL('GEN_ID(MY_GEN, 1)')`. |
-| `unique` | `boolean\|string` | `true` o nombre del índice único. |
-| `validate` | `object` | Reglas de validación (ver Sección 4). |
-| `comment` | `string` | Comentario en `CREATE TABLE` (FB 3+). |
-| `get` | `function` | Getter virtual. `this.getDataValue('prop')` para leer valor crudo. |
-| `set` | `function` | Setter virtual. `this.setDataValue('prop', val)` para escribir valor crudo. |
-| `references` | `object` | `{ model: 'OtherModel', key: 'id' }` para FK (usado en migraciones/associations). |
-
----
-
-### 2.2 Opciones del Modelo (`options`)
-
-```javascript
-const User = sequelize.define('User', { ... }, {
-  // Tabla
-  tableName: 'USUARIOS',          // Nombre exacto en Firebird
-  freezeTableName: true,          // Evita pluralización/minúsculas automáticas
-  
-  // Timestamps automáticos
-  timestamps: true,               // Añade createdAt / updatedAt (default: true)
-  createdAt: 'CREATED_AT',        // Nombre real columna createdAt (requiere field)
-  updatedAt: 'UPDATED_AT',        // Nombre real columna updatedAt (requiere field)
-  
-  // Validaciones a nivel de modelo (multi-campo)
-  validate: {
-    bothCoordsOrNone: true,       // Ejemplo custom validator
-    isValidDomain: function() { ... }
-  },
-  
-  // Hooks a nivel de modelo (ver Sección 6)
-  hooks: { ... },
-  
-  // Índices (DDL)
-  indexes: [
-    { name: 'idx_user_email', unique: true, fields: ['email'] },
-    { name: 'idx_user_active_name', fields: ['active', 'name'] }
-  ],
-  
-  // Motor/Charset (Firebird específico)
-  engine: undefined,              // No aplica en FB (solo MySQL)
-  charset: 'UTF8',                // Charset por defecto de la tabla
-  collate: 'UNICODE_CI_AI'        // Collation por defecto
+const sequelize = new Sequelize({
+  host: 'localhost',
+  port: 3050,
+  database: '/ruta/servidor/empresa.fdb',
+  user: 'SYSDBA',
+  password: process.env.FIREBIRD_PASSWORD
 });
 ```
 
-#### Tabla Resumen Opciones Modelo
-| Opción | Tipo | Default | Descripción |
-| :--- | :--- | :--- | :--- |
-| `tableName` | `string` | Nombre del modelo en minúsculas/plural | Nombre real tabla en BD. |
-| `freezeTableName` | `boolean` | `false` | Si `true`, usa `tableName` literal. |
-| `timestamps` | `boolean` | `true` | Añade `createdAt` / `updatedAt`. |
-| `createdAt` | `string\|boolean` | `'createdAt'` | Nombre campo creación. `false` para desactivar solo este. |
-| `updatedAt` | `string\|boolean` | `'updatedAt'` | Nombre campo actualización. `false` para desactivar solo este. |
-| `indexes` | `Array` | `[]` | Definición de índices para `queryInterface.createTable`. |
-| `hooks` | `object` | `{}` | Ciclo de vida global del modelo. |
-| `validate` | `object` | `{}` | Validaciones multi-atributo. |
+La ruta de `database` debe ser accesible para el servidor Firebird. No tiene por qué ser una ruta del computador donde corre Node.js.
 
----
+### 2.2 Inicializar
 
-## 3. Tipos de Datos (`DataTypes`) - Mapeo Firebird ↔ JavaScript
-
-**Regla de Oro:** `DECIMAL` / `NUMERIC` llegan a JS como **`string`** para preservar precisión exacta. Usa `parseFloat()`, `Number()` o librería `decimal.js` para operar.
-
-| DataType | Firebird DDL | Tipo JS Entrada/Salida | Notas |
-| :--- | :--- | :--- | :--- |
-| `DataTypes.STRING(n)` | `VARCHAR(n)` | `string` | Requiere longitud `n`. |
-| `DataTypes.CHAR(n)` | `CHAR(n)` | `string` | Rellena con espacios. |
-| `DataTypes.TEXT` | `BLOB SUB_TYPE TEXT` | `string` | Texto largo (segmentos). |
-| `DataTypes.INTEGER` | `INTEGER` | `number` | 32-bit signed. |
-| `DataTypes.SMALLINT` | `SMALLINT` | `number` | 16-bit signed (usado para Booleanos legacy). |
-| `DataTypes.BIGINT` | `BIGINT` | `number \| BigInt` | > 2^53 devuelve `BigInt`. |
-| `DataTypes.DECIMAL(p, s)` | `DECIMAL(p, s)` | **`string`** | **Precisión exacta**. `p`=precisión, `s`=escala. |
-| `DataTypes.NUMERIC(p, s)` | `NUMERIC(p, s)` | **`string`** | Alias de DECIMAL en FB. |
-| `DataTypes.FLOAT` | `FLOAT` | `number` | 32-bit approx. |
-| `DataTypes.DOUBLE` | `DOUBLE PRECISION` | `number` | 64-bit approx. |
-| `DataTypes.DATE` | `DATE` | `Date` | Solo fecha (time 00:00:00 UTC). |
-| `DataTypes.TIME` | `TIME` | `string` | Formato `HH:MM:SS.mmm`. |
-| `DataTypes.DATEONLY` | `DATE` | `Date` | Alias semántico para DATE. |
-| `DataTypes.TIMESTAMP` | `TIMESTAMP` | `Date` | Fecha + Hora con zona horaria. |
-| `DataTypes.BOOLEAN` | `BOOLEAN` (FB 3+) / `SMALLINT` (FB 2.5) | `boolean` | Auto-adaptable según versión. |
-| `DataTypes.BLOB('TEXT')` | `BLOB SUB_TYPE TEXT` | `string` | Lectura completa en memoria. |
-| `DataTypes.BLOB('BINARY')` | `BLOB SUB_TYPE 0` | `Buffer` | Binario. |
-| `DataTypes.UUID` | `CHAR(36)` | `string` | Generado en JS (`crypto.randomUUID()`). |
-| `DataTypes.LITERAL(sql)` | `sql` | `any` | SQL crudo para `defaultValue` (ej. `CURRENT_TIMESTAMP`, `GEN_ID(...)`). |
-
-### Uso de `DataTypes.LITERAL` (Generadores/Triggers Legacy FB 2.5)
 ```javascript
-id: {
-  type: DataTypes.INTEGER,
-  primaryKey: true,
-  // En FB 2.5 sin IDENTITY, usamos generador en defaultValue
-  defaultValue: DataTypes.LITERAL('GEN_ID(GEN_USUARIOS_ID, 1)')
-}
+await sequelize.init();
+console.log('Versión Firebird:', sequelize.version);
 ```
 
----
+Llama a `init()` antes de ejecutar consultas. La inicialización prepara la conexión y detecta información del servidor.
 
-## 4. Validaciones
+### 2.3 Cerrar
 
-### 4.1 Validaciones por Atributo (Built-in)
-Se definen dentro de `validate: {}` en el atributo.
-
-| Validador | Uso | Descripción |
-| :--- | :--- | :--- |
-| `allowNull` | `false` | Ya definido en atributo, pero reforzable aquí. |
-| `notNull` | `true` | Error si null/undefined. |
-| `notEmpty` | `true` | Error si string vacío. |
-| `isEmail` | `true` | Formato email. |
-| `isUrl` | `true` | Formato URL. |
-| `isIP` | `true` | Dirección IP. |
-| `isAlpha` | `true` | Solo letras. |
-| `isAlphanumeric` | `true` | Letras y números. |
-| `isNumeric` | `true` | Solo números (string). |
-| `isInt` | `true` | Entero válido. |
-| `isFloat` | `true` | Float válido. |
-| `isDecimal` | `true` | Decimal válido. |
-| `isDate` | `true` | Fecha válida (Date u ISO string). |
-| `isUUID` | `4` | UUID v4. |
-| `len` | `[min, max]` | Longitud string/array. |
-| `min` | `value` | Valor mínimo (numérico). |
-| `max` | `value` | Valor máximo (numérico). |
-| `equals` | `value` | Igualdad estricta (`===`). |
-| `contains` | `substr` | Contiene subcadena. |
-| `notContains` | `substr` | No contiene subcadena. |
-| `isIn` | `[arr]` | Valor dentro de array. |
-| `notIn` | `[arr]` | Valor fuera de array. |
-| `is` | `/regex/` | Coincide regex. |
-| `not` | `/regex/` | No coincide regex. |
-
-### 4.2 Validadores Personalizados (Función)
 ```javascript
-validate: {
-  customRule(value) {
-    if (value < 0) throw new Error('No puede ser negativo');
-    if (value === 'FORBIDDEN') throw new Error('Valor prohibido');
+await sequelize.close();
+```
+
+Cierra el pool cuando la aplicación termina. En un servidor web normalmente se hace durante el apagado controlado del proceso, no después de cada consulta.
+
+### 2.4 Opciones de conexión
+
+| Opción | Descripción |
+|---|---|
+| `host` | Dirección o nombre del servidor Firebird. |
+| `port` | Puerto TCP del servicio Firebird; normalmente 3050. |
+| `database` | Ruta de la base de datos vista desde el servidor. |
+| `user` | Usuario de Firebird. |
+| `password` | Contraseña. |
+| `pool` | Configuración del conjunto de conexiones. |
+| `logging` | Configuración de registro SQL, según el soporte de la versión instalada. |
+
+No guardes contraseñas en el repositorio. Usa variables de entorno o un gestor de secretos.
+
+## 3. Definir un modelo
+
+La función `define()` registra un modelo en la instancia de Sequelize.
+
+```javascript
+import { DataTypes } from 'firebird-orm';
+
+const Cliente = sequelize.define('Cliente', {
+  id: {
+    type: DataTypes.INTEGER,
+    primaryKey: true,
+    field: 'IDCLIENTE'
   },
-  async asyncRule(value) {
-    const exists = await ExternalService.check(value);
-    if (!exists) throw new Error('No existe en servicio externo');
-  }
-}
-```
-
-### 4.3 Validaciones a Nivel de Modelo (Multi-campo)
-Se definen en `options.validate` del modelo. Reciben `this` (instancia).
-
-```javascript
-validate: {
-  passwordMatch() {
-    if (this.password !== this.passwordConfirm) {
-      throw new Error('Las contraseñas no coinciden');
-    }
+  nombre: {
+    type: DataTypes.STRING(80),
+    allowNull: false,
+    field: 'NOMBRE'
   },
-  startBeforeEnd() {
-    if (this.startDate >= this.endDate) {
-      throw new Error('Fecha inicio debe ser anterior a fin');
-    }
+  telefono: {
+    type: DataTypes.STRING(20),
+    field: 'TELEFONO'
   }
-}
+}, {
+  tableName: 'TBLCLIENTES',
+  timestamps: false
+});
 ```
 
----
+En este ejemplo:
 
-## 5. Consultas (Query Interface)
+- `Cliente` es el nombre del modelo en JavaScript.
+- `TBLCLIENTES` es la tabla física de Firebird.
+- `id`, `nombre` y `telefono` son los atributos JavaScript.
+- `field` especifica el nombre exacto de cada columna física.
+- `allowNull: false` indica que el atributo no debe recibir un valor nulo.
+- `timestamps: false` indica que la tabla no utiliza columnas automáticas de fecha de creación o actualización.
 
-### 5.1 Métodos Estáticos del Modelo
+### 3.1 Opciones de atributo utilizadas habitualmente
 
-| Método | Parámetros | Retorno | Descripción |
-| :--- | :--- | :--- | :--- |
-| `findAll(options)` | `FindOptions` | `Promise<Model[]>` | SELECT múltiple. |
-| `findOne(options)` | `FindOptions` | `Promise<Model\|null>` | SELECT único (LIMIT 1). |
-| `findByPk(pk, options)` | `pk, FindOptions` | `Promise<Model\|null>` | SELECT por Primary Key. |
-| `findAndCountAll(options)` | `FindOptions` | `Promise<{count, rows}>` | Paginación: total + página. |
-| `create(values, options)` | `object, CreateOptions` | `Promise<Model>` | INSERT + RETURNING. |
-| `bulkCreate(records, options)` | `object[], BulkOptions` | `Promise<Model[]>` | INSERT masivo (eficiente). |
-| `update(values, options)` | `object, UpdateOptions` | `Promise<[affectedCount]>` | UPDATE masivo. |
-| `destroy(options)` | `DestroyOptions` | `Promise<affectedCount>` | DELETE masivo. |
-| `count(options)` | `CountOptions` | `Promise<number>` | COUNT(*). |
-| `sum(field, options)` | `string, Options` | `Promise<number>` | SUM(field). |
-| `max(field, options)` | `string, Options` | `Promise<any>` | MAX(field). |
-| `min(field, options)` | `string, Options` | `Promise<any>` | MIN(field). |
+| Opción | Significado |
+|---|---|
+| `type` | Tipo de dato del atributo. |
+| `field` | Nombre físico de la columna en Firebird. |
+| `primaryKey` | Indica que el atributo forma parte de la clave primaria. |
+| `autoGenerated` | Indica que la PK se genera al omitirla del INSERT, según el mecanismo soportado. |
+| `allowNull` | Controla si el atributo acepta `null`. |
+| `defaultValue` | Valor por defecto definido para el atributo. |
+| `unique` | Indica una restricción de unicidad cuando se utiliza en operaciones de definición de esquema. |
 
-### 5.2 Objeto de Opciones (`FindOptions`, `CreateOptions`, etc.)
+No todas las opciones de definición de esquema se aplican automáticamente a una tabla que ya existe. El modelo describe la tabla; no modifica su DDL por sí solo.
 
-#### Comunes a todas
+### 3.2 Opciones del modelo
+
+| Opción | Uso |
+|---|---|
+| `tableName` | Nombre físico exacto de la tabla. |
+| `timestamps` | Desactiva o activa la gestión de campos de tiempo del modelo. Para tablas heredadas sin esos campos, utiliza `false`. |
+
+Si el esquema de la base de datos ya existe, define el modelo para que coincida con él. No cambies nombres o tipos solo para que se vean más bonitos en JavaScript.
+
+## 4. Claves primarias manuales y autogeneradas
+
+Este concepto es fundamental. `primaryKey` y `autoGenerated` no significan lo mismo.
+
+### 4.1 Clave primaria manual
+
+Utiliza `primaryKey: true` cuando tu aplicación proporciona el valor que se insertará.
+
 ```javascript
-{
-  transaction: Transaction,      // Instancia de transacción activa
-  logging: false \| fn,          // Override logging global
-  benchmark: true,               // Override benchmark global
-}
+const Contrato = sequelize.define('Contrato', {
+  idContrato: {
+    type: DataTypes.STRING(15),
+    primaryKey: true,
+    field: 'IDSCONTRATO'
+  },
+  contratista: {
+    type: DataTypes.STRING(60),
+    field: 'CONTRATISTA'
+  }
+}, {
+  tableName: 'TBLFALLECIDO',
+  timestamps: false
+});
+
+await Contrato.create({
+  idContrato: 'PA000123',
+  contratista: 'Empresa de ejemplo'
+});
 ```
 
-#### `FindOptions` (findAll, findOne, findAndCountAll)
+El ORM incluye el identificador proporcionado en el INSERT. Esto aplica aunque el valor se haya calculado previamente usando un procedimiento almacenado o consultando un generador.
+
+### 4.2 Clave primaria autogenerada por la base de datos
+
+Utiliza `autoGenerated: true` cuando se cumplen estas condiciones:
+
+1. La columna es la clave primaria.
+2. La base de datos puede generar su valor cuando el INSERT no incluye esa columna.
+3. El mecanismo de INSERT utilizado por el ORM puede recuperar el valor generado en el servidor.
+
 ```javascript
-{
-  // Filtros
-  where: { ... },                // Ver Sección 6 (Operadores)
-  
-  // Proyección
-  attributes: [
-    'id',                        // Campo simple
-    ['email', 'userEmail'],      // Alias: [campo, alias]
-    [fn('COUNT', col('*')), 'total'], // Función SQL
-    [literal('1'), 'one']        // Literal SQL
-  ],
-  // Si se omite: SELECT * (o columnas definidas en modelo)
-  
-  // Orden
-  order: [
-    ['name', 'ASC'],
-    ['createdAt', 'DESC'],
-    [fn('UPPER', col('name')), 'ASC']
-  ],
-  
-  // Paginación (Adaptativa: LIMIT/OFFSET en FB 3+, FIRST/SKIP en FB 2.5)
+const Abono = sequelize.define('Abono', {
+  id: {
+    type: DataTypes.INTEGER,
+    primaryKey: true,
+    autoGenerated: true,
+    field: 'IDABONO'
+  },
+  importe: {
+    type: DataTypes.DECIMAL(18, 2),
+    field: 'ABONO'
+  }
+}, {
+  tableName: 'TBLABONOS',
+  timestamps: false
+});
+
+// No se proporciona id.
+const creado = await Abono.create({
+  importe: 125000
+});
+
+// Si Firebird devuelve la PK mediante el mecanismo soportado,
+// el atributo id de la instancia contiene el valor retornado.
+console.log(creado.id);
+```
+
+En este escenario el ORM omite la PK del INSERT. Firebird debe tener configurado el trigger, identity o mecanismo correspondiente. La recuperación del identificador depende del soporte de la sentencia y de la versión del servidor.
+
+### 4.3 Caso especial: procedimiento almacenado que entrega el identificador
+
+Supongamos que la base de datos tiene un procedimiento que genera el consecutivo del contrato y la aplicación agrega un prefijo:
+
+```javascript
+// La forma exacta de leer el resultado depende de las columnas
+// que devuelva el procedimiento almacenado.
+const filas = await sequelize.queryRaw(
+  'SELECT * FROM P_GEN_IDCONTRATO(?)',
+  { replacements: [''] }
+);
+
+const consecutivo = filas[0].IDGENERADO;
+const idContrato = `PA${consecutivo}`;
+
+await Contrato.create({
+  idContrato,
+  contratista: 'Empresa de ejemplo'
+});
+```
+
+La PK sigue siendo manual para el ORM porque el identificador completo se entrega al INSERT. No declares `autoGenerated: true` solo porque el consecutivo provenga de Firebird.
+
+### 4.4 Tabla de decisión
+
+| Situación real | Configuración |
+|---|---|
+| La aplicación calcula o recibe la PK y la envía al INSERT. | `primaryKey: true` |
+| Un procedimiento se ejecuta antes y la aplicación pasa el resultado al INSERT. | `primaryKey: true` |
+| Un trigger genera la PK cuando la columna se omite del INSERT. | `primaryKey: true, autoGenerated: true` |
+| Una columna identity genera la PK al omitirla del INSERT y el ORM puede recuperar el valor. | `primaryKey: true, autoGenerated: true` |
+
+No confundas una secuencia o generador que se consulta previamente con una columna que se genera automáticamente durante el INSERT.
+
+## 5. Tipos de datos
+
+Utiliza los tipos disponibles en `DataTypes` y hazlos coincidir con el DDL real de Firebird.
+
+| Tipo del ORM | Uso habitual |
+|---|---|
+| `DataTypes.STRING(n)` | Texto de longitud variable. |
+| `DataTypes.CHAR(n)` | Texto de longitud fija. |
+| `DataTypes.TEXT` | Texto largo. |
+| `DataTypes.INTEGER` | Entero de 32 bits. |
+| `DataTypes.SMALLINT` | Entero pequeño. |
+| `DataTypes.BIGINT` | Entero grande. |
+| `DataTypes.FLOAT` | Número aproximado de precisión simple. |
+| `DataTypes.DOUBLE` | Número aproximado de doble precisión. |
+| `DataTypes.DECIMAL(p, s)` | Número decimal con precisión y escala definidas. |
+| `DataTypes.NUMERIC(p, s)` | Número numérico con precisión y escala definidas. |
+| `DataTypes.DATE` | Fecha. |
+| `DataTypes.TIME` | Hora. |
+| `DataTypes.DATEONLY` | Fecha sin componente de hora, según el mapeo del ORM. |
+| `DataTypes.TIMESTAMP` | Fecha y hora. |
+| `DataTypes.BOOLEAN` | Booleano, sujeto a la versión de Firebird. |
+| `DataTypes.BLOB` | Datos grandes, texto o binarios según configuración. |
+
+### 5.1 NUMERIC y DECIMAL: precisión
+
+El driver `node-firebird` puede entregar valores numéricos como `Number` de JavaScript. `Number` utiliza punto flotante binario y no representa exactamente todos los decimales ni todos los enteros grandes.
+
+Para importes cotidianos puede ser suficiente según las reglas de negocio y el rango de valores. Para valores financieros extremos o que requieran precisión decimal exacta, no conviertas ciegamente a `Number`. Valida la estrategia de lectura y escritura con datos representativos y, si es necesario, utiliza conversiones SQL explícitas a texto o parámetros tipados.
+
+No se debe afirmar que todos los `DECIMAL`/`NUMERIC` se reciben como cadenas exactas sin comprobar el comportamiento real del driver y la versión utilizada.
+
+## 6. Consultas
+
+### 6.1 findAll
+
+Obtiene las filas que cumplen las condiciones:
+
+```javascript
+const clientes = await Cliente.findAll({
+  where: { activo: 1 },
+  order: [['nombre', 'ASC']],
   limit: 20,
-  offset: 40,
-  
-  // Relaciones (Eager Loading)
-  include: [
-    {
-      model: Pedido,
-      as: 'pedidos',             // Alias definido en association
-      required: false,           // true = INNER JOIN, false = LEFT JOIN
-      where: { status: 'PENDING' }, // Filtro en la tabla relacionada
-      attributes: ['id', 'total'],
-      include: [ ... ]           // Anidado (N niveles)
-    }
-  ],
-  
-  // Agrupación
-  group: ['active'],
-  having: { active: 1 },         // Filtro post-group
-  
-  // Subconsultas / Raw
-  raw: false,                    // true = devuelve POJOs, no instancias Model
-  nest: false,                   // true = anida objetos planos (requiere raw:true)
-  
-  // Locking (FB 3+)
-  lock: 'UPDATE',                // 'UPDATE' | 'SHARE' | 'NO KEY UPDATE' | 'KEY SHARE'
-  skipLocked: true               // SKIP LOCKED
-}
+  offset: 0
+});
 ```
 
-#### `CreateOptions` / `UpdateOptions` / `DestroyOptions`
+### 6.2 findOne
+
+Devuelve el primer registro que coincide o `null`:
+
 ```javascript
-{
-  fields: ['name', 'email'],     // Solo actualizar/insertar estos campos
-  validate: true,                // Ejecutar validaciones (default: true)
-  hooks: true,                   // Disparar hooks (default: true)
-  returning: true,               // RETURNING * (FB 3+) - devuelve datos actualizados
-  individualHooks: false,        // En bulkCreate: dispara hooks por fila
-  ignoreDuplicates: false,       // ON CONFLICT DO NOTHING (PG) / MERGE (FB)
-  onDuplicate: 'UPDATE'          // Estrategia duplicados (futuro)
-}
+const cliente = await Cliente.findOne({
+  where: { nombre: 'María' }
+});
 ```
 
----
+### 6.3 findByPk
 
-## 6. Query Builder: Operadores y Funciones
+Busca por clave primaria:
 
-### 6.1 Operadores (`Op`)
-Importación: `import { Op } from 'firebird-orm';`
-
-| Operador JS | SQL Generado | Ejemplo Uso |
-| :--- | :--- | :--- |
-| `Op.eq` | `=` | `{ id: { [Op.eq]: 1 } }` |
-| `Op.ne` | `<>` | `{ id: { [Op.ne]: 1 } }` |
-| `Op.gt` | `>` | `{ age: { [Op.gt]: 18 } }` |
-| `Op.gte` | `>=` | `{ age: { [Op.gte]: 18 } }` |
-| `Op.lt` | `<` | `{ age: { [Op.lt]: 65 } }` |
-| `Op.lte` | `<=` | `{ age: { [Op.lte]: 65 } }` |
-| `Op.like` | `LIKE` | `{ name: { [Op.like]: 'J%' } }` |
-| `Op.iLike` | `ILIKE` (FB 3+) | `{ email: { [Op.iLike]: '%@GMAIL.COM' } }` |
-| `Op.notLike` | `NOT LIKE` | `{ name: { [Op.notLike]: '%test%' } }` |
-| `Op.in` | `IN (...)` | `{ id: { [Op.in]: [1,2,3] } }` |
-| `Op.notIn` | `NOT IN (...)` | `{ id: { [Op.notIn]: [1,2,3] } }` |
-| `Op.between` | `BETWEEN` | `{ age: { [Op.between]: [18, 65] } }` |
-| `Op.notBetween` | `NOT BETWEEN` | `{ age: { [Op.notBetween]: [18, 65] } }` |
-| `Op.is` | `IS` / `IS NULL` | `{ deletedAt: { [Op.is]: null } }` |
-| `Op.not` | `IS NOT` / `IS NOT NULL` | `{ deletedAt: { [Op.not]: null } }` |
-| `Op.and` | `AND` | `{ [Op.and]: [{a:1}, {b:2}] }` |
-| `Op.or` | `OR` | `{ [Op.or]: [{a:1}, {b:2}] }` |
-| `Op.col` | `columna` | `{ [Op.col]: 'user.name' }` (Comparar columnas) |
-
-#### Lógica Implícita
 ```javascript
-// Objeto raíz = AND implícito
-where: {
-  active: 1,           // AND
-  age: { [Op.gt]: 18 } // AND
-}
-// Equivale a: WHERE active = 1 AND age > 18
+const cliente = await Cliente.findByPk(25);
 ```
 
-### 6.2 Funciones SQL (`fn`, `col`, `literal`, `cast`)
-Importación: `import { fn, col, literal, cast } from 'firebird-orm';`
+### 6.4 count
 
-#### `fn(name, ...args)` - Funciones Nativas Firebird
-Genera `FUNCION(arg1, arg2, ...)`. Los args pueden ser strings (literales), `col()`, `fn()` anidados, `literal()`.
+Cuenta los registros que coinciden:
 
 ```javascript
-// SELECT UPPER(name), COALESCE(phone, 'SIN DATOS')
-attributes: [
-  [fn('UPPER', col('name')), 'nameUpper'],
-  [fn('COALESCE', col('phone'), 'SIN DATOS'), 'phone']
-]
-
-// WHERE: EXTRACT(YEAR FROM birth_date) = 1990
-where: {
-  [fn('EXTRACT', 'YEAR', col('birth_date'))]: 1990
-}
-```
-**Funciones Firebird Comunes:** `UPPER`, `LOWER`, `TRIM`, `SUBSTRING`, `COALESCE`, `NULLIF`, `CAST`, `EXTRACT`, `DATEADD`, `DATEDIFF`, `CURRENT_DATE`, `CURRENT_TIMESTAMP`, `GEN_UUID`, `LIST` (aggregate).
-
-#### `col(name)` - Referencia a Columna
-Identificador seguro para columnas en `attributes`, `where`, `order`, `fn`.
-
-```javascript
-order: [[col('name'), 'ASC']]
-where: { [col('price')]: { [Op.gt]: col('cost') } } // price > cost
+const total = await Cliente.count({
+  where: { activo: 1 }
+});
 ```
 
-#### `literal(sql)` - SQL Crudo (Cuidado)
-Inyecta SQL directamente **sin parametrizar**. Úsalo solo para valores fijos o funciones del servidor sin parámetros de usuario.
+### 6.5 Operadores
+
+Importa `Op` desde el paquete:
 
 ```javascript
-attributes: [
-  [literal('CURRENT_TIMESTAMP'), 'now'],
-  [literal('(SELECT COUNT(*) FROM PEDIDOS WHERE CLIENTE_ID = CLIENTES.ID)'), 'totalPedidos']
-]
-// ⚠️ NUNCA uses literals con input de usuario: literal(`name = '${input}'`) -> SQL INJECTION
+import { Op } from 'firebird-orm';
+
+const filas = await Cliente.findAll({
+  where: {
+    activo: 1,
+    edad: { [Op.gte]: 18 },
+    nombre: { [Op.like]: 'A%' }
+  }
+});
 ```
 
-#### `cast(expr, type)` - Conversión de Tipos
-Genera `CAST(expr AS TIPO)`.
+Los operadores disponibles se encuentran en el módulo de operadores del proyecto. Algunos operadores SQL pueden depender de la versión de Firebird; confirma su soporte antes de usarlos. Ejemplos habituales:
+
+| Operador | Significado |
+|---|---|
+| `Op.eq` | Igual. |
+| `Op.ne` | Distinto. |
+| `Op.gt` | Mayor que. |
+| `Op.gte` | Mayor o igual que. |
+| `Op.lt` | Menor que. |
+| `Op.lte` | Menor o igual que. |
+| `Op.like` | Coincidencia LIKE. |
+| `Op.in` | Pertenece a una lista. |
+| `Op.notIn` | No pertenece a una lista. |
+| `Op.between` | Dentro de un rango. |
+| `Op.and` | Condiciones AND. |
+| `Op.or` | Condiciones OR. |
+
+No asumas que los operadores no enumerados aquí están implementados.
+
+## 7. Insertar, actualizar y eliminar
+
+### 7.1 create
 
 ```javascript
-attributes: [
-  [cast(col('monto'), 'DECIMAL(15,2)'), 'montoExacto'],
-  [cast(fn('SUM', col('total')), 'BIGINT'), 'sumTotal']
-]
-where: {
-  [cast(col('fecha_str'), 'DATE')]: { [Op.gt]: '2023-01-01' }
-}
+const nuevo = await Cliente.create({
+  nombre: 'Ana',
+  activo: 1
+});
 ```
 
----
+Devuelve una instancia del modelo. Si la PK es autogenerada, el resultado depende de que el servidor y el mecanismo de INSERT permitan recuperar el valor.
 
-## 7. SQL Nativo Seguro (`queryRaw`)
+### 7.2 update
 
-Para consultas imposibles con el ORM, SPs legacy, DDL, o migraciones.
-
-### Firma
 ```javascript
-sequelize.queryRaw(sql, options);
-```
-
-### Parámetros `options`
-| Opción | Tipo | Descripción |
-| :--- | :--- | :--- |
-| `replacements` | `Array<any>` | **Array ordenado** de valores para placeholders `?`. **Obligatorio para seguridad**. |
-| `transaction` | `Transaction` | Instancia de transacción activa. |
-| `raw` | `boolean` | `true` (default): devuelve array de objetos planos. `false`: intenta mapear a modelos (raro). |
-| `logging` | `function` | Override logger. |
-
-### Ejemplos
-
-#### 1. SELECT Parametrizado (Seguro)
-```javascript
-const users = await sequelize.queryRaw(
-  'SELECT ID, NAME FROM USERS WHERE ACTIVE = ? AND AGE > ?',
-  { replacements: [1, 18] } // Array posicional: coincide con los '?'
+const resultado = await Cliente.update(
+  { activo: 0 },
+  { where: { id: 25 } }
 );
 ```
 
-#### 2. Ejecutar Stored Procedure (Legacy VB6)
-```javascript
-// SELECT * FROM SP (retorna cursor)
-const results = await sequelize.queryRaw(
-  'SELECT * FROM SP_CALCULAR_SALDO(?, ?)',
-  { replacements: [clienteId, fechaCorte] }
-);
+Incluye siempre un `where` cuando quieras modificar registros concretos. Antes de ejecutar una actualización masiva, confirma cuántas filas puede afectar.
 
-// EXECUTE PROCEDURE (acción, no retorna filas)
+### 7.3 destroy
+
+```javascript
+const eliminados = await Cliente.destroy({
+  where: { id: 25 }
+});
+```
+
+DELETE es destructivo. Ejecuta primero una consulta SELECT con el mismo filtro y utiliza una base de pruebas mientras desarrollas.
+
+### 7.4 save
+
+Una instancia puede guardarse después de modificar sus atributos:
+
+```javascript
+const cliente = await Cliente.findByPk(25);
+
+if (cliente) {
+  cliente.nombre = 'Nombre actualizado';
+  await cliente.save();
+}
+```
+
+Comprueba el comportamiento de los campos modificados y de la PK con las pruebas de la versión concreta que estés utilizando.
+
+## 8. SQL nativo
+
+El ORM no pretende sustituir SQL. Para consultas complejas, reportes o procedimientos almacenados utiliza `queryRaw()`.
+
+### 8.1 SELECT parametrizado
+
+```javascript
+const filas = await sequelize.queryRaw(
+  'SELECT IDCLIENTE, NOMBRE FROM TBLCLIENTES WHERE ACTIVO = ?',
+  { replacements: [1] }
+);
+```
+
+Cada `?` corresponde a un valor del array `replacements`, en el mismo orden.
+
+### 8.2 Procedimiento seleccionable
+
+```javascript
+const resultado = await sequelize.queryRaw(
+  'SELECT * FROM P_CONSULTAR_CLIENTES(?)',
+  { replacements: ['ACTIVO'] }
+);
+```
+
+### 8.3 Procedimiento ejecutable
+
+```javascript
 await sequelize.queryRaw(
-  'EXECUTE PROCEDURE SP_ACTUALIZAR_STOCK(?, ?)',
-  { replacements: [productoId, cantidad] }
+  'EXECUTE PROCEDURE P_ACTUALIZAR_CLIENTE(?, ?)',
+  { replacements: [25, 'Nuevo nombre'] }
 );
 ```
 
-#### 3. DDL Dinámico Seguro (Nombres de tabla/columna variables)
-**Nunca concatene nombres de tabla/columna.** Use `SqlEscape.ident()`.
+La sintaxis depende de si el procedimiento devuelve filas o ejecuta una acción.
+
+### 8.4 Seguridad
+
+No concatenes valores recibidos del usuario:
 
 ```javascript
-import { SqlEscape } from 'firebird-orm';
+// Incorrecto: vulnerable a inyección SQL.
+const sql = "SELECT * FROM TBLCLIENTES WHERE NOMBRE = '" + nombre + "'";
+```
 
-const year = 2024;
-const tableName = `VENTAS_${year}`; // Input controlado
+Utiliza parámetros:
 
-const results = await sequelize.queryRaw(
-  `SELECT * FROM ${SqlEscape.ident(tableName)} WHERE ${SqlEscape.ident('FECHA')} > ?`,
-  { replacements: ['2024-01-01'] }
+```javascript
+const filas = await sequelize.queryRaw(
+  'SELECT * FROM TBLCLIENTES WHERE NOMBRE = ?',
+  { replacements: [nombre] }
 );
 ```
-`SqlEscape.ident()` valida que el input sea alfanumérico/underscore y lo envuelve en comillas dobles (`"VENTAS_2024"`), protegiendo contra inyección en identificadores.
 
-#### 4. Dentro de Transacción
-```javascript
-const t = await Transaction.start(sequelize);
-try {
-  await sequelize.queryRaw(
-    'UPDATE CUENTAS SET SALDO = SALDO - ? WHERE ID = ?',
-    { replacements: [100, 1], transaction: t }
-  );
-  await sequelize.queryRaw(
-    'UPDATE CUENTAS SET SALDO = SALDO + ? WHERE ID = ?',
-    { replacements: [100, 2], transaction: t }
-  );
-  await t.commit();
-} catch (e) {
-  await t.rollback();
-  throw e;
-}
-```
+Los parámetros representan valores, no nombres de tabla o columna. Para identificadores dinámicos, utiliza una lista permitida y las utilidades de escape de identificadores que estén exportadas por la versión instalada.
 
----
+## 9. Transacciones
 
-## 8. Transacciones (`Transaction`)
+Una transacción permite que varias operaciones se confirmen juntas o se reviertan juntas.
 
-### API
 ```javascript
 import { Transaction } from 'firebird-orm';
 
-// 1. Iniciar (Factory - Reserva conexión exclusiva del pool)
 const tx = await Transaction.start(sequelize);
 
-// 2. Usar en operaciones
-await User.create({ name: 'Test' }, { transaction: tx });
-await sequelize.queryRaw('...', { transaction: tx });
+try {
+  await Cliente.create(
+    { nombre: 'Cliente temporal', activo: 1 },
+    { transaction: tx }
+  );
 
-// 3. Confirmar o Revertir
-await tx.commit();     // Libera conexión al pool
-await tx.rollback();   // Libera conexión al pool
+  await sequelize.queryRaw(
+    'UPDATE TBLRESUMEN SET TOTAL = TOTAL + ? WHERE ID = ?',
+    { replacements: [1, 1], transaction: tx }
+  );
+
+  await tx.commit();
+} catch (error) {
+  await tx.rollback();
+  throw error;
+}
 ```
 
-### Comportamiento Interno Crítico
-1.  **Reserva Exclusiva**: `start()` saca una conexión física del pool y la marca como "en transacción". **Nadie más la usa**.
-2.  **Aislamiento**:
-    *   FB 3.0+: `SNAPSHOT` (Repeatable Read).
-    *   FB 2.5: `READ COMMITTED`.
-3.  **Limpieza Garantizada**: `commit()` y `rollback()` tienen bloque `finally` que llama a `connectionManager.releaseConnection()`. **No hay leaks**.
-4.  **Timeouts**: Configurable via `pool.acquire` (espera conexión) y `dialectOptions.transactionTimeout` (futuro).
+Es imprescindible pasar `{ transaction: tx }` a cada operación que deba formar parte de la misma unidad de trabajo. Una consulta que no recibe la transacción puede ejecutarse fuera de ella.
 
-### Manejo de Deadlocks (Error -607 / 335544348)
+Consulta [TRANSACTIONS.md](TRANSACTIONS.md) para más detalles.
+
+## 10. Relaciones
+
+Las asociaciones describen cómo se relacionan los modelos. Deben definirse después de crear los modelos.
+
+Ejemplo de un contrato que tiene varias órdenes:
+
 ```javascript
-async function withRetry(fn, retries = 3) {
-  try { return await fn(); }
-  catch (err) {
-    if (isDeadlock(err) && retries > 0) {
-      await new Promise(r => setTimeout(r, 50 * (4 - retries))); // Backoff
-      return withRetry(fn, retries - 1);
-    }
-    throw err;
-  }
-}
+Contrato.hasMany(OrdenServicio, {
+  foreignKey: 'NOCONTRATO',
+  sourceKey: 'IDSCONTRATO',
+  as: 'ordenes'
+});
 
-await withRetry(async () => {
-  const tx = await Transaction.start(sequelize);
-  try { ... await tx.commit(); }
-  catch { await tx.rollback(); throw err; }
+OrdenServicio.belongsTo(Contrato, {
+  foreignKey: 'NOCONTRATO',
+  targetKey: 'IDSCONTRATO',
+  as: 'contrato'
 });
 ```
 
----
-
-## 9. Hooks (Ciclo de Vida)
-
-Permiten inyectar lógica antes/después de operaciones.
-
-### 9.1 Definición
-En `options.hooks` del modelo o `Model.addHook()`.
+Consulta con asociación:
 
 ```javascript
-const User = sequelize.define('User', { ... }, {
-  hooks: {
-    beforeValidate: (user, options) => { ... },
-    afterValidate: (user, options) => { ... },
-    
-    beforeCreate: (user, options) => { ... },
-    afterCreate: (user, options) => { ... },
-    
-    beforeUpdate: (user, options) => { ... },
-    afterUpdate: (user, options) => { ... },
-    
-    beforeDestroy: (user, options) => { ... },
-    afterDestroy: (user, options) => { ... },
-    
-    beforeSave: (user, options) => { ... },    // Create + Update
-    afterSave: (user, options) => { ... },     // Create + Update
-    
-    beforeBulkCreate: (users, options) => { ... },
-    afterBulkCreate: (users, options) => { ... },
-    
-    beforeBulkUpdate: (options) => { ... },
-    afterBulkUpdate: (options) => { ... },
-    
-    beforeBulkDestroy: (options) => { ... },
-    afterBulkDestroy: (options) => { ... },
-  }
+const contrato = await Contrato.findOne({
+  where: { IDSCONTRATO: 'PA000123' },
+  include: [{
+    model: OrdenServicio,
+    as: 'ordenes',
+    required: false
+  }]
 });
 ```
 
-### 9.2 Argumentos del Hook
-| Hook | Argumento 1 | Argumento 2 (`options`) |
-| :--- | :--- | :--- |
-| `beforeCreate` / `afterCreate` | `instance` (nueva) | `{ transaction, fields, hooks, ... }` |
-| `beforeUpdate` / `afterUpdate` | `instance` (modificada) | `{ transaction, fields, where, ... }` |
-| `beforeDestroy` / `afterDestroy` | `instance` (a borrar) | `{ transaction, where, ... }` |
-| `beforeBulk...` | `Array<instance>` u `options` | `{ transaction, where, ... }` |
+Con `required: false` se solicita una relación opcional (LEFT JOIN en el patrón de consulta). Revisa los ejemplos de asociaciones y valida la forma de los resultados en tu modelo.
 
-### 9.3 Uso Práctico: Auditoría / Hash / Normalización
+No asumas que todas las operaciones de asociaciones avanzadas de Sequelize están implementadas.
+
+## 11. Validaciones y hooks
+
+Las validaciones permiten comprobar datos antes de enviarlos a Firebird. Por ejemplo:
+
 ```javascript
-hooks: {
-  beforeCreate: async (user) => {
-    user.email = user.email.toLowerCase().trim();
-    user.passwordHash = await bcrypt.hash(user.password, 10);
-  },
-  beforeUpdate: (user) => {
-    if (user.changed('email')) user.email = user.email.toLowerCase().trim();
-  },
-  afterCreate: (user) => {
-    AuditLog.create({ action: 'CREATE', table: 'USERS', recordId: user.id });
+const Persona = sequelize.define('Persona', {
+  nombre: {
+    type: DataTypes.STRING(80),
+    allowNull: false
   }
-}
-```
-
-### 9.4 Promesas y Async/Await
-Todos los hooks soportan `async/await`. El ORM espera a que resuelvan antes de continuar la operación SQL.
-
-### 9.5 Cancelar Operación
-Lanzar un `Error` (o `ValidationError`) dentro de un hook `before...` cancela la operación SQL y hace rollback si hay transacción.
-
-```javascript
-beforeDestroy: (user) => {
-  if (user.role === 'ADMIN') throw new Error('No se puede borrar admin');
-}
-```
-
----
-
-## 10. Relaciones (Associations)
-
-### 10.1 Definición
-Se definen **después** de definir todos los modelos (ej. en `models/index.js`).
-
-```javascript
-// 1:N (HasMany / BelongsTo)
-User.hasMany(Post, { foreignKey: 'userId', as: 'posts' });
-Post.belongsTo(User, { foreignKey: 'userId', as: 'author' });
-
-// 1:1 (HasOne / BelongsTo)
-User.hasOne(Profile, { foreignKey: 'userId', as: 'profile' });
-Profile.belongsTo(User, { foreignKey: 'userId', as: 'user' });
-
-// N:M (BelongsToMany)
-User.belongsToMany(Role, { through: 'UserRoles', foreignKey: 'userId', as: 'roles' });
-Role.belongsToMany(User, { through: 'UserRoles', foreignKey: 'roleId', as: 'users' });
-```
-
-### 10.2 Opciones de Asociación
-| Opción | Descripción |
-| :--- | :--- |
-| `foreignKey` | Nombre de la columna FK en la tabla **fuente** (HasMany/HasOne) o **target** (BelongsTo). |
-| `as` | **Obligatorio**. Alias para `include` y getters/setters (`user.getPosts()`). |
-| `targetKey` | Columna PK en el modelo objetivo (default: PK del target). |
-| `sourceKey` | Columna PK en el modelo fuente (default: PK del source). |
-| `onDelete` | `'CASCADE'`, `'SET NULL'`, `'NO ACTION'`, `'RESTRICT'`. Genera DDL en migraciones. |
-| `onUpdate` | `'CASCADE'`, `'SET NULL'`, ... |
-| `hooks` | `true`/`false`. Dispara hooks del modelo relacionado en `destroy` cascade. |
-
-### 10.3 Eager Loading (`include`)
-```javascript
-const users = await User.findAll({
-  include: [
-    { model: Post, as: 'posts', where: { published: true }, required: false },
-    { model: Profile, as: 'profile', attributes: ['avatar'] },
-    { 
-      model: Role, 
-      as: 'roles', 
-      through: { attributes: [] }, // Ocultar columnas tabla intermedia
-      required: false 
-    }
-  ]
+}, {
+  tableName: 'TBLPERSONAS',
+  timestamps: false
 });
-// user.posts -> Array<Post>
-// user.profile -> Profile | null
-// user.roles -> Array<Role>
 ```
 
-### 10.4 Lazy Loading (Getters/Setters en Instancia)
-```javascript
-const user = await User.findByPk(1);
-const posts = await user.getPosts({ where: { published: true } });
-await user.addRole(adminRole);
-await user.setRoles([adminRole, editorRole]);
-await user.removeRole(guestRole);
-await user.hasRole(adminRole);
-```
+Los hooks permiten ejecutar lógica alrededor de ciertas operaciones del modelo. Su disponibilidad y argumentos deben revisarse en el código de la versión instalada; no los uses como sustituto de restricciones y reglas que deban garantizarse en la base de datos.
+
+## 12. Buenas prácticas para bases heredadas
+
+1. Empieza mapeando las tablas existentes; no cambies el esquema como primer paso.
+2. Usa `tableName` para el nombre físico y `field` para las columnas que tengan otro nombre.
+3. Desactiva `timestamps` si la tabla no tiene esos campos.
+4. Declara cada PK según el comportamiento real del INSERT: manual o autogenerada.
+5. Conserva procedimientos almacenados que contienen lógica de negocio importante hasta que exista una migración validada.
+6. Usa SQL parametrizado para reportes y operaciones específicas.
+7. Prueba CRUD y transacciones en una copia de la base de datos.
+8. Valida la compatibilidad en la versión de Firebird que realmente utiliza tu aplicación.
+9. Mide consultas con datos y condiciones representativas; no atribuyas automáticamente toda latencia al ORM.
 
 ---
 
-## 11. Instancias de Modelo (Métodos de Instancia)
-
-Una vez obtienes una instancia (`user = await User.findByPk(1)`):
-
-| Método | Descripción |
-| :--- | :--- |
-| `user.get({ plain: true })` | Devuelve POJO (objeto plano) con valores. `plain: true` evita getters virtuales. |
-| `user.set({ name: 'Nuevo' })` | Setea múltiples valores (usa setters virtuales). |
-| `user.changed()` | `true` si hay cambios pendientes. |
-| `user.changed('name')` | `true` si el campo 'name' cambió. |
-| `user.previous('name')` | Valor anterior de 'name' (antes del set). |
-| `user.save({ transaction, fields })` | Persiste cambios (UPDATE). `fields` limita columnas. |
-| `user.update({ name: 'Nuevo' }, { transaction })` | Alias de `set` + `save`. |
-| `user.destroy({ transaction })` | Borra registro (DELETE). |
-| `user.reload({ transaction })` | Recarga datos desde BD (deshecho cambios locales). |
-| `user.toJSON()` | Serialización automática para `JSON.stringify(user)`. |
-
----
-
-## 12. Migraciones (CLI y Programático)
-
-### 12.1 Estructura Archivo
-```javascript
-// migrations/001-create-users.js
-import { Migration, DataTypes } from 'firebird-orm';
-
-export default class extends Migration {
-  async up(queryInterface) {
-    await queryInterface.createTable('users', {
-      id: { type: DataTypes.INTEGER, primaryKey: true, autoGenerated: true },
-      email: { type: DataTypes.STRING(100), allowNull: false, unique: true },
-      name: { type: DataTypes.STRING(50) },
-      created_at: { type: DataTypes.TIMESTAMP, defaultValue: DataTypes.LITERAL('CURRENT_TIMESTAMP') }
-    });
-    await queryInterface.addIndex('users', ['email'], { unique: true, name: 'idx_users_email' });
-  }
-
-  async down(queryInterface) {
-    await queryInterface.dropTable('users');
-  }
-}
-```
-
-### 12.2 `QueryInterface` - Métodos DDL
-Todos los métodos retornan `Promise` y son transaccionales (se ejecutan dentro de la transacción de migración).
-
-| Método | Firma |
-| :--- | :--- |
-| `createTable` | `(tableName, attributes, options)` |
-| `dropTable` | `(tableName, options)` |
-| `renameTable` | `(oldName, newName)` |
-| `addColumn` | `(tableName, attrName, dataType)` |
-| `removeColumn` | `(tableName, attrName)` |
-| `changeColumn` | `(tableName, attrName, newDataType)` |
-| `renameColumn` | `(tableName, oldName, newName)` |
-| `addIndex` | `(tableName, attributes, options)` |
-| `removeIndex` | `(tableName, indexName\|attributes)` |
-| `addConstraint` | `(tableName, options)` (FK, Unique, Check, PK) |
-| `removeConstraint` | `(tableName, constraintName)` |
-
-### 12.3 Migrator (Programático)
-```javascript
-import { Migrator } from 'firebird-orm';
-
-const migrator = new Migrator(sequelize, { migrationsPath: './migrations' });
-
-await migrator.up();           // Ejecuta todas pendientes
-await migrator.up({ to: '003' }); // Hasta migración específica
-await migrator.down();         // Revierte última
-await migrator.down({ count: 2 }); // Revierte 2
-await migrator.status();       // Lista estado
-```
-
----
-
-## 13. Errores Comunes y Soluciones
-
-| Error | Causa | Solución |
-| :--- | :--- | :--- |
-| `ConnectionError: connect ECONNREFUSED` | Servidor FB no accesible | Verificar host, puerto, firewall, `docker-compose up`. |
-| `DatabaseError: Table X already exists` | Migración repetida / Test sucio | Usar nombres únicos en tests (`table_${Date.now()}`), limpiar `firebird_orm_meta`. |
-| `ValidationError: allowNull violation` | Enviar `null` a campo `allowNull: false` | Validar input antes de `create`/`update` o permitir null. |
-| `DatabaseError: Deadlock` | Concurrencia alta en transacciones | Implementar retry logic (`withRetry`), ordenar locks, reducir tiempo transacción. |
-| `TypeError: Op.xxx is not a function` | Import incorrecto | `import { Op } from 'firebird-orm';` (no destructuring mal hecho). |
-| `Numeric value out of range` | `Date.now()` en `INTEGER` PK | Usar `Math.floor(Math.random() * 1e9)` o `autoIncrement: true`. |
-| `Name longer than database column size` | Nombre tabla > 31 chars (límite FB) | Nombres cortos: `t_${random}`. |
-| `SET TERM not supported` | Crear SP via `queryRaw` | No soportado en wire protocol. Crear SP vía `isql` o script externo. |
-
----
-
-## 14. Buenas Prácticas para Migración VB6 → Node.js
-
-1.  **Mapeo 1:1 Primero**: Define modelos que reflejen **exactamente** la tabla legacy (`field`, `tableName`, `timestamps: false`, `freezeTableName: true`). No cambies la BD aún.
-2.  **Tipos Críticos**: `DECIMAL`/`NUMERIC` → `string` en JS. Usa `get()` en el modelo para devolver `number` si tu lógica lo necesita.
-3.  **Generadores PK**: Si usas `GEN_ID(GEN_X, 1)` en triggers FB 2.5, replica en `defaultValue: DataTypes.LITERAL('GEN_ID(GEN_X, 1)')`.
-4.  **SPs Legacy**: No los migres a JS todavía. Úsalos vía `sequelize.queryRaw('SELECT * FROM SP_LEGACY(?)', { replacements: [params] })`.
-5.  **Transacciones**: En VB6 usabas `StartTransaction` / `Commit`. Aquí: `const t = await Transaction.start(s); ... await t.commit();`.
-6.  **Conexiones**: Configura `pool.max` según tu carga real (ej. 20-50 para apps web, 5-10 para scripts batch).
-7.  **Tests de Integración**: Antes de tocar código legacy, escribe tests contra la BD real (`npm run test:int`) para asegurar que el ORM lee/escribe correctamente tus tablas actuales.
-
----
-
-*Fin de la Referencia Técnica. Para ejemplos rápidos ver `docs/EXAMPLES.md`.*
+Para ejemplos completos consulta [EXAMPLES.md](EXAMPLES.md). Para conocer el estado y las limitaciones documentadas consulta [SESSION_STATE.md](SESSION_STATE.md).
