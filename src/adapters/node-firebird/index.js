@@ -76,7 +76,7 @@ export class NodeFirebirdAdapter extends IDriverAdapter {
         }
 
         const connCache = this._getConnCache(db);
-        let stmt = connCache.get(sql);
+        const stmt = connCache.get(sql);
 
         // CACHE HIT: Statement ya preparado para esta conexión
         if (stmt) {
@@ -142,7 +142,10 @@ export class NodeFirebirdAdapter extends IDriverAdapter {
         result = result.map(row => {
           const newRow = { ...row };
           for (const key in newRow) {
-            newRow[key] = newRow[key];
+            const val = newRow[key];
+            if (Buffer.isBuffer(val)) {
+              newRow[key] = val.toString('utf8');
+            }
           }
           return newRow;
         });
@@ -164,7 +167,10 @@ export class NodeFirebirdAdapter extends IDriverAdapter {
         if (Array.isArray(result)) {
           result = result.map(row => {
             const newRow = { ...row };
-            for (const key in newRow) newRow[key] = newRow[key];
+            for (const key in newRow) {
+              const val = newRow[key];
+              if (Buffer.isBuffer(val)) newRow[key] = val.toString('utf8');
+            }
             return newRow;
           });
         }

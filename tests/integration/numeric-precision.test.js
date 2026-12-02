@@ -13,7 +13,7 @@ describe('Integration - Numeric Precision (FASE A: Casos Reales Pisco)', () => {
       const tableName = 'test_pisco_numeric';
 
       const cleanupTable = async (seq) => {
-        try { await seq.query(`DROP TABLE ${tableName}`); } catch (e) {}
+        try { await seq.query(`DROP TABLE ${tableName}`); } catch (e) { /* Table may not exist */ }
       };
 
       beforeAll(async () => {

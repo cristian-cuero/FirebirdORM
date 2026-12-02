@@ -1,4 +1,5 @@
 import { QueryInterface } from './query-interface.js';
+import { Migration } from './migration.js';
 import { DataTypes } from '../core/data-types.js';
 
 const META_TABLE = 'firebird_orm_meta';

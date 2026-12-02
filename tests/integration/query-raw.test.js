@@ -76,7 +76,7 @@ describe('Integration - queryRaw (Consultas Nativas)', () => {
           const tabla = `MiTabla_${suffix}`;
           const columna = `MiColumna_${suffix}`;
 
-          try { await sequelize.queryRaw(`DROP TABLE ${SqlEscape.ident(tabla)}`); } catch (e) {}
+          try { await sequelize.queryRaw(`DROP TABLE ${SqlEscape.ident(tabla)}`); } catch (e) { /* Table may not exist */ }
           await sequelize.queryRaw(`CREATE TABLE ${SqlEscape.ident(tabla)} (${SqlEscape.ident(columna)} VARCHAR(50))`);
           await sequelize.queryRaw(`INSERT INTO ${SqlEscape.ident(tabla)} (${SqlEscape.ident(columna)}) VALUES (?)`, { replacements: ['test'] });
 

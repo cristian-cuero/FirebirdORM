@@ -178,10 +178,10 @@ export class QueryInterface {
    */
   async tableExists(tableName) {
     const sql = `
-      SELECT 1 FROM RDB\$RELATIONS
-      WHERE RDB\$RELATION_NAME = UPPER(?)
-      AND RDB\$VIEW_BLR IS NULL
-      AND (RDB\$SYSTEM_FLAG IS NULL OR RDB\$SYSTEM_FLAG = 0)
+      SELECT 1 FROM RDB$RELATIONS
+      WHERE RDB$RELATION_NAME = UPPER(?)
+      AND RDB$VIEW_BLR IS NULL
+      AND (RDB$SYSTEM_FLAG IS NULL OR RDB$SYSTEM_FLAG = 0)
     `;
     const result = await this.sequelize.query(sql, [tableName.toUpperCase()]);
     return result.length > 0;
@@ -192,9 +192,9 @@ export class QueryInterface {
    */
   async columnExists(tableName, columnName) {
     const sql = `
-      SELECT 1 FROM RDB\$RELATION_FIELDS
-      WHERE RDB\$RELATION_NAME = UPPER(?)
-      AND RDB\$FIELD_NAME = UPPER(?)
+      SELECT 1 FROM RDB$RELATION_FIELDS
+      WHERE RDB$RELATION_NAME = UPPER(?)
+      AND RDB$FIELD_NAME = UPPER(?)
     `;
     const result = await this.sequelize.query(sql, [tableName.toUpperCase(), columnName.toUpperCase()]);
     return result.length > 0;
