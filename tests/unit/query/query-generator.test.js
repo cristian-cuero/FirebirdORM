@@ -389,20 +389,74 @@ describe('QueryGenerator', () => {
 
     test('LIMIT simple', () => {
       const result = generator.selectQuery(model, { limit: 10 });
-      expect(result.sql).toContain('FIRST ?');
-      expect(result.params).toEqual([10]);
+      expect(result.sql).toContain('FIRST 10');
+      expect(result.params).toEqual([]);
     });
 
     test('OFFSET simple', () => {
       const result = generator.selectQuery(model, { offset: 20 });
-      expect(result.sql).toContain('SKIP ?');
-      expect(result.params).toEqual([20]);
+      expect(result.sql).toContain('SKIP 20');
+      expect(result.params).toEqual([]);
     });
 
     test('LIMIT + OFFSET', () => {
       const result = generator.selectQuery(model, { limit: 10, offset: 20 });
-      expect(result.sql).toContain('ROWS ? TO ?');
-      expect(result.params).toEqual([21, 30]);
+      expect(result.sql).toContain('ROWS 21 TO 30');
+      expect(result.params).toEqual([]);
+    });
+  });
+
+  describe('selectQuery - Paginación Firebird 4+ (OFFSET/FETCH)', () => {
+    beforeEach(() => {
+      dialect = createMockDialect({ limit_offset: true, versionParts: [4, 0] });
+      generator = new QueryGenerator(dialect);
+      model = createMockModel();
+    });
+
+    test('LIMIT usa FETCH NEXT literal sin parámetros', () => {
+      const result = generator.selectQuery(model, { limit: 10 });
+      expect(result.sql).toContain('FETCH NEXT 10 ROWS ONLY');
+      expect(result.params).toEqual([]);
+    });
+
+    test('OFFSET + LIMIT usa literales y conserva los parámetros WHERE', () => {
+      const result = generator.selectQuery(model, {
+        where: { active: 1 },
+        offset: 20,
+        limit: 10
+      });
+      expect(result.sql).toContain('OFFSET 20 ROWS FETCH NEXT 10 ROWS ONLY');
+      expect(result.params).toEqual([1]);
+    });
+  });
+
+  describe('selectQuery - Validación de paginación', () => {
+    test('limit 0 genera una consulta que devuelve cero filas', () => {
+      const result = generator.selectQuery(model, { limit: 0 });
+      expect(result.sql).toMatch(/^SELECT FIRST 0 /);
+      expect(result.params).toEqual([]);
+    });
+
+    test.each([
+      ['limit', -1, undefined],
+      ['limit', 1.5, undefined],
+      ['limit', '10', undefined],
+      ['offset', undefined, -1],
+      ['offset', undefined, 2.5],
+      ['offset', undefined, '20'],
+      ['limit', Number.MAX_SAFE_INTEGER + 1, undefined]
+    ])('rechaza valores inválidos de paginación (%s)', (_option, limit, offset) => {
+      expect(() => generator.selectQuery(model, {
+        ...(limit !== undefined ? { limit } : {}),
+        ...(offset !== undefined ? { offset } : {})
+      })).toThrow(TypeError);
+    });
+
+    test('rechaza desbordamiento al calcular el rango ROWS', () => {
+      expect(() => generator.selectQuery(model, {
+        limit: 10,
+        offset: Number.MAX_SAFE_INTEGER
+      })).toThrow(TypeError);
     });
   });
 
@@ -415,14 +469,14 @@ describe('QueryGenerator', () => {
 
     test('LIMIT en FB 2.5 usa FIRST', () => {
       const result = generator.selectQuery(model, { limit: 10 });
-      expect(result.sql).toContain('FIRST ?');
-      expect(result.params).toEqual([10]);
+      expect(result.sql).toContain('FIRST 10');
+      expect(result.params).toEqual([]);
     });
 
     test('OFFSET en FB 2.5 usa SKIP', () => {
       const result = generator.selectQuery(model, { offset: 20 });
-      expect(result.sql).toContain('SKIP ?');
-      expect(result.params).toEqual([20]);
+      expect(result.sql).toContain('SKIP 20');
+      expect(result.params).toEqual([]);
     });
 
     test('LIMIT + OFFSET en FB 2.5 usa ROWS ... TO ...', () => {
@@ -487,11 +541,12 @@ describe('QueryGenerator', () => {
         order: [['id', 'ASC']]
       });
 
-      expect(result.sql).toMatch(/^SELECT FIRST \\?/);
+      expect(result.sql).toMatch(/^SELECT FIRST 10/);
+      expect(result.params).toEqual([]);
       expect(result.sql).toContain('LEFT JOIN posts');
       expect(result.sql).not.toContain(' IN (SELECT');
       expect(result.sql).toContain('ORDER BY users.id ASC');
-      expect(result.params).toEqual([10]);
+      expect(result.params).toEqual([]);
     });
 
     test('BelongsTo + limit también aplica FIRST directamente al SELECT con JOIN', () => {
@@ -501,10 +556,11 @@ describe('QueryGenerator', () => {
         order: [['id', 'ASC']]
       });
 
-      expect(result.sql).toMatch(/^SELECT FIRST \\?/);
+      expect(result.sql).toMatch(/^SELECT FIRST 10/);
+      expect(result.params).toEqual([]);
       expect(result.sql).toContain('LEFT JOIN posts');
       expect(result.sql).not.toContain(' IN (SELECT');
-      expect(result.params).toEqual([10]);
+      expect(result.params).toEqual([]);
     });
 
     test('HasMany + limit + where mantiene el orden de parámetros', () => {
@@ -514,9 +570,10 @@ describe('QueryGenerator', () => {
         limit: 10
       });
 
-      expect(result.sql).toMatch(/^SELECT FIRST \\?/);
+      expect(result.sql).toMatch(/^SELECT FIRST 10/);
+      expect(result.params).toEqual([]);
       expect(result.sql).toContain('WHERE users.active = ?');
-      expect(result.params).toEqual([10, 1]);
+      expect(result.params).toEqual([1]);
     });
   });
 
