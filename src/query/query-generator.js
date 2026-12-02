@@ -162,7 +162,10 @@ export class QueryGenerator {
 
     // 5. LIMIT/OFFSET (paginación)
     // Si hay include + limit, necesitamos subquery para aplicar el limit solo al modelo principal
-    const needsSubquery = hasIncludes && (options.limit || options.offset);
+    const needsSubquery =
+      hasIncludes &&
+      (options.limit || options.offset) &&
+      this._hasMultiplyingIncludes(model, options.include);
 
     let sql;
     let params = [...where.params]; // Parámetros base (WHERE)
@@ -211,6 +214,65 @@ export class QueryGenerator {
     this._logSql('SELECT', sql, params);
 
     return { sql, params };
+  }
+
+  /**
+   * Determina si los includes pueden multiplicar las filas del modelo principal.
+   * La paginación directa solo es segura para BelongsTo cuando la clave destino
+   * es primaria o única. Las demás asociaciones conservan la subconsulta.
+   */
+  _hasMultiplyingIncludes(model, includes = []) {
+    for (const include of includes) {
+      const targetModel = include.model || include;
+      const options = include.model ? include : {};
+
+      let association = model.associations?.get(options.as);
+
+      if (!association && !options.as) {
+        for (const assoc of model.associations?.values() || []) {
+          if (assoc.targetModel === targetModel) {
+            association = assoc;
+            break;
+          }
+        }
+      }
+
+      // Ante una asociación desconocida, mantener el comportamiento seguro.
+      if (!association) return true;
+
+      // Solo optimizar BelongsTo. HasMany, HasOne y BelongsToMany
+      // pueden multiplicar filas y siguen usando subconsulta.
+      if (association.associationType !== 'BelongsTo') return true;
+
+      const targetKey = association.targetKey;
+      const primaryKey = targetModel.primaryKeyAttribute;
+      const targetAttributes = targetModel.attributes || {};
+
+      const targetAttributeEntry = Object.entries(targetAttributes).find(
+        ([attributeName, attribute]) =>
+          attributeName === targetKey || attribute?.field === targetKey
+      );
+
+      const targetAttribute = targetAttributeEntry?.[1];
+      const primaryKeyField = targetAttributes[primaryKey]?.field || primaryKey;
+      const targetKeyIsUnique =
+        targetKey === primaryKey ||
+        targetKey === primaryKeyField ||
+        targetAttribute?.primaryKey === true ||
+        targetAttribute?.unique === true;
+
+      if (!targetKeyIsUnique) return true;
+
+      // Una relación anidada también puede multiplicar las filas principales.
+      if (
+        options.include?.length &&
+        this._hasMultiplyingIncludes(targetModel, options.include)
+      ) {
+        return true;
+      }
+    }
+
+    return false;
   }
 
   _logSql(context, sql, params) {
