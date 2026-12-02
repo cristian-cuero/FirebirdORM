@@ -593,41 +593,51 @@ export class QueryGenerator {
    * FB 3.0+: LIMIT n OFFSET m (o ROWS m TO n)
    */
   _buildPagination(limit, offset) {
-    const params = [];
+    const hasLimit = limit !== undefined && limit !== null;
+    const hasOffset = offset !== undefined && offset !== null;
 
-    if (!limit && !offset) return { sql: '', params: [] };
+    // node-firebird no admite parámetros (?) en FIRST/SKIP/ROWS ni en
+    // OFFSET/FETCH. Interpolamos estos valores solo después de validarlos.
+    const validatePaginationValue = (value, name) => {
+      if (!Number.isSafeInteger(value) || value < 0) {
+        throw new TypeError(`La opción ${name} debe ser un entero seguro no negativo.`);
+      }
+    };
 
-    const supportsLimitOffset = this.dialect?.supports?.('limit_offset') ?? false;
-    // Corregido: LIMIT/OFFSET no es estándar en Firebird. Usar FIRST/SKIP siempre.
-    const supportsOffsetFetch = this.dialect?.versionParts && this.dialect.versionParts[0] >= 4;
+    if (!hasLimit && !hasOffset) return { sql: '', params: [] };
+
+    if (hasLimit) validatePaginationValue(limit, 'limit');
+    if (hasOffset) validatePaginationValue(offset, 'offset');
+
+    const supportsOffsetFetch =
+      this.dialect?.versionParts && this.dialect.versionParts[0] >= 4;
 
     if (supportsOffsetFetch) {
       // Firebird 4+: OFFSET ... ROWS FETCH NEXT ... ROWS ONLY
       let sql = '';
-      if (offset) {
-        sql += ` OFFSET ? ROWS`;
-        params.push(offset);
-      }
-      if (limit) {
-        sql += ` FETCH NEXT ? ROWS ONLY`;
-        params.push(limit);
-      }
-      return { sql, params };
-    } else {
-      // Firebird 2.5/3.0: FIRST/SKIP
-      let sql = '';
-      if (limit && offset) {
-        sql += ` ROWS ? TO ?`;
-        params.push(offset + 1, offset + limit);
-      } else if (limit) {
-        sql += ` FIRST ?`;
-        params.push(limit);
-      } else if (offset) {
-        sql += ` SKIP ?`;
-        params.push(offset);
-      }
-      return { sql, params };
+      if (hasOffset && offset > 0) sql += ` OFFSET ${offset} ROWS`;
+      if (hasLimit) sql += ` FETCH NEXT ${limit} ROWS ONLY`;
+      return { sql, params: [] };
     }
+
+    // Firebird 2.5/3.0: FIRST/SKIP o ROWS ... TO ...
+    if (hasLimit && limit === 0) {
+      // ROWS offset+1 TO offset sería un rango inválido.
+      return { sql: ' FIRST 0', params: [] };
+    }
+
+    if (hasLimit && hasOffset && offset > 0) {
+      const firstRow = offset + 1;
+      const lastRow = offset + limit;
+      validatePaginationValue(firstRow, 'offset + 1');
+      validatePaginationValue(lastRow, 'offset + limit');
+      return { sql: ` ROWS ${firstRow} TO ${lastRow}`, params: [] };
+    }
+
+    if (hasLimit) return { sql: ` FIRST ${limit}`, params: [] };
+    if (hasOffset && offset > 0) return { sql: ` SKIP ${offset}`, params: [] };
+
+    return { sql: '', params: [] };
   }
 
   /**
