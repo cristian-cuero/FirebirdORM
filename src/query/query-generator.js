@@ -161,118 +161,26 @@ export class QueryGenerator {
     const orderClause = this._buildOrderClause(model, options.order);
 
     // 5. LIMIT/OFFSET (paginación)
-    // Si hay include + limit, necesitamos subquery para aplicar el limit solo al modelo principal
-    const needsSubquery =
-      hasIncludes &&
-      (options.limit || options.offset) &&
-      this._hasMultiplyingIncludes(model, options.include);
+    // La paginación se aplica directamente sobre las filas del SELECT con JOIN.
+    // En asociaciones HasMany, el límite corresponde a filas resultantes, no a padres.
+    const pagination = this._buildPagination(options.limit, options.offset);
+    let sql = `SELECT ${columns.join(', ')} FROM ${model.tableName}${joins}${whereClause}${orderClause}`;
+    let params = [...where.params];
 
-    let sql;
-    let params = [...where.params]; // Parámetros base (WHERE)
-
-    if (needsSubquery) {
-      // Estrategia con subquery: limitar el modelo principal antes del JOIN
-      const pagination = this._buildPagination(options.limit, options.offset);
-      const pkField = model.attributes[model.primaryKeyAttribute]?.field || model.primaryKeyAttribute;
-
-      // Subquery: SELECT PK FROM tabla WHERE ... ORDER BY ... LIMIT/OFFSET
-      let subquerySql = `SELECT ${pkField} FROM ${model.tableName}${whereClause}${orderClause}`;
-      let subqueryParams = [...where.params];
-
-      if (pagination.sql) {
-        const pagSql = pagination.sql.trim();
-        if (pagSql.startsWith('FIRST') || pagSql.startsWith('SKIP')) {
-          subquerySql = subquerySql.replace('SELECT', `SELECT ${pagSql}`);
-          subqueryParams = [...pagination.params, ...subqueryParams];
-        } else {
-          subquerySql += ` ${pagSql}`;
-          subqueryParams = [...subqueryParams, ...pagination.params];
-        }
-      }
-
-      // Query principal: SELECT cols FROM tabla WHERE PK IN (subquery) + JOINs
-      sql = `SELECT ${columns.join(', ')} FROM ${model.tableName}${joins} WHERE ${model.tableName}.${pkField} IN (${subquerySql})`;
-      params = subqueryParams;
-
-    } else {
-      // Estrategia normal: sin subquery
-      const pagination = this._buildPagination(options.limit, options.offset);
-      sql = `SELECT ${columns.join(', ')} FROM ${model.tableName}${joins}${whereClause}${orderClause}`;
-
-      if (pagination.sql) {
-        const pagSql = pagination.sql.trim();
-        if (pagSql.startsWith('FIRST') || pagSql.startsWith('SKIP')) {
-          sql = sql.replace('SELECT', `SELECT ${pagSql}`);
-          params = [...pagination.params, ...params];
-        } else {
-          sql += ` ${pagSql}`;
-          params = [...params, ...pagination.params];
-        }
+    if (pagination.sql) {
+      const pagSql = pagination.sql.trim();
+      if (pagSql.startsWith('FIRST') || pagSql.startsWith('SKIP')) {
+        sql = sql.replace('SELECT', `SELECT ${pagSql}`);
+        params = [...pagination.params, ...params];
+      } else {
+        sql += ` ${pagSql}`;
+        params = [...params, ...pagination.params];
       }
     }
 
     this._logSql('SELECT', sql, params);
 
     return { sql, params };
-  }
-
-  /**
-   * Determina si los includes pueden multiplicar las filas del modelo principal.
-   * La paginación directa solo es segura para BelongsTo cuando la clave destino
-   * es primaria o única. Las demás asociaciones conservan la subconsulta.
-   */
-  _hasMultiplyingIncludes(model, includes = []) {
-    for (const include of includes) {
-      const targetModel = include.model || include;
-      const options = include.model ? include : {};
-
-      let association = model.associations?.get(options.as);
-
-      if (!association && !options.as) {
-        for (const assoc of model.associations?.values() || []) {
-          if (assoc.targetModel === targetModel) {
-            association = assoc;
-            break;
-          }
-        }
-      }
-
-      // Ante una asociación desconocida, mantener el comportamiento seguro.
-      if (!association) return true;
-
-      // Solo optimizar BelongsTo. HasMany, HasOne y BelongsToMany
-      // pueden multiplicar filas y siguen usando subconsulta.
-      if (association.associationType !== 'BelongsTo') return true;
-
-      const targetKey = association.targetKey;
-      const primaryKey = targetModel.primaryKeyAttribute;
-      const targetAttributes = targetModel.attributes || {};
-
-      const targetAttributeEntry = Object.entries(targetAttributes).find(
-        ([attributeName, attribute]) =>
-          attributeName === targetKey || attribute?.field === targetKey
-      );
-
-      const targetAttribute = targetAttributeEntry?.[1];
-      const primaryKeyField = targetAttributes[primaryKey]?.field || primaryKey;
-      const targetKeyIsUnique =
-        targetKey === primaryKey ||
-        targetKey === primaryKeyField ||
-        targetAttribute?.primaryKey === true ||
-        targetAttribute?.unique === true;
-
-      if (!targetKeyIsUnique) return true;
-
-      // Una relación anidada también puede multiplicar las filas principales.
-      if (
-        options.include?.length &&
-        this._hasMultiplyingIncludes(targetModel, options.include)
-      ) {
-        return true;
-      }
-    }
-
-    return false;
   }
 
   _logSql(context, sql, params) {
