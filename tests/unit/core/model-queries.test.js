@@ -65,7 +65,7 @@ describe('Model read queries', () => {
 
     expect(sequelize.query).toHaveBeenCalledWith(
       expect.any(String),
-      [1, 'Ana'],
+      ['Ana'],
       { where: { name: 'Ana' }, limit: 1 }
     );
     expect(user).toBeInstanceOf(User);
@@ -91,7 +91,7 @@ describe('Model read queries', () => {
 
     expect(sequelize.query).toHaveBeenCalledWith(
       expect.any(String),
-      [1, 23],
+      [23],
       { transaction: { id: 'tx' }, where: { USER_KEY: 23 }, limit: 1 }
     );
     expect(user.key).toBe(23);
