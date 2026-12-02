@@ -1,28 +1,28 @@
 {
   "mode": "eager-loading",
-  "timestamp": "2026-12-01T20:29:09.190Z",
+  "timestamp": "2026-12-02T15:39:00.323Z",
   "hasMany": {
     "contract": "PA006753",
     "name": "Maria Josefina Sierra Martinez",
     "orderCount": 6,
-    "time": 3370
+    "time": 3019
   },
   "belongsTo": {
     "orderId": 31798,
     "contract": "PA006753",
     "name": "Maria Josefina Sierra Martinez",
-    "time": 14674
+    "time": 13690
   },
   "relations": {
-    "abonosCount": 1,
+    "abonosCount": 4,
     "hasPrestacion": true,
-    "time": 3864
+    "time": 3197
   },
   "volume": {
     "contractsLoaded": 20,
     "totalOrdersLoaded": 144,
     "avgOrdersPerContract": "7.20",
-    "time": 25390,
-    "avgTimePerContract": "1269.50"
+    "time": 23559,
+    "avgTimePerContract": "1177.95"
   }
 }

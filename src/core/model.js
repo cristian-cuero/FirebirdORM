@@ -142,10 +142,16 @@ export class Model {
         if (row && typeof row === 'object') {
           const pk = this.primaryKeyAttribute;
           const pkField = this.attributes[pk]?.field || pk;
+
+          // Buscar el PK en el resultado (puede venir con nombre físico o lógico)
           for (const [key, val] of Object.entries(row)) {
-            if (key.toUpperCase() === pk.toUpperCase() || key.toUpperCase() === pkField.toUpperCase()) {
-              instance.dataValues[pk.toLowerCase()] = val;
-              instance[pk] = val;
+            const upperKey = key.toUpperCase();
+            if (upperKey === pk.toUpperCase() || upperKey === pkField.toUpperCase()) {
+              // Asignar solo una vez, usando el nombre lógico del atributo
+              if (instance.dataValues[pk] !== val) {
+                instance.dataValues[pk] = val;
+                instance[pk] = val;
+              }
             }
           }
         }
@@ -263,7 +269,27 @@ export class Model {
       } else {
         // INSERT
         const { sql, params } = this.constructor.sequelize.dialect.queryGenerator.insertQuery(this.constructor, this.dataValues);
-        await this.constructor.sequelize.query(sql, params, options);
+        const result = await this.constructor.sequelize.query(sql, params, options);
+
+        // Si la BD regresó el PK generado (vía RETURNING), asignarlo a la instancia
+        if (result && result.length > 0) {
+          const row = Array.isArray(result) ? result[0] : result;
+          if (row && typeof row === 'object') {
+            const pkAttrDef = this.constructor.attributes[primaryKey];
+            const pkField = pkAttrDef?.field || primaryKey;
+
+            for (const [key, val] of Object.entries(row)) {
+              const upperKey = key.toUpperCase();
+              if (upperKey === primaryKey.toUpperCase() || upperKey === pkField.toUpperCase()) {
+                // Asignar solo una vez, usando el nombre lógico del atributo
+                if (this.dataValues[primaryKey] !== val) {
+                  this.dataValues[primaryKey] = val;
+                  this[primaryKey] = val;
+                }
+              }
+            }
+          }
+        }
       }
 
       await this.constructor.triggerHook('afterSave', this, options);

@@ -1,6 +1,6 @@
 {
   "mode": "read-only",
-  "timestamp": "2026-12-02T13:33:29.231Z",
+  "timestamp": "2026-12-02T15:42:35.292Z",
   "tableCounts": {
     "TBLFALLECIDO": 271744,
     "TBLORDENSERVICIO": 3018787,
@@ -21,11 +21,11 @@
     "rangeMatches": 271681
   },
   "performance": {
-    "countTime": 2874,
-    "readTime": 77,
-    "fkTime": 161,
-    "whereTime": 2743,
-    "orderTime": 1468,
-    "totalTime": 7323
+    "countTime": 2843,
+    "readTime": 79,
+    "fkTime": 173,
+    "whereTime": 2745,
+    "orderTime": 1455,
+    "totalTime": 7295
   }
 }
