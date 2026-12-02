@@ -1,339 +1,272 @@
 # firebird-orm
 
-**ORM moderno, tipo Sequelize, nativo para Firebird en Node.js.**  
-Cero dependencias nativas, compatible con Firebird 2.5, 3.0, 4.0 y 5.0.
+ORM para Node.js inspirado en Sequelize y diseñado para trabajar con bases de datos Firebird, especialmente esquemas existentes y sistemas empresariales heredados.
 
-> **Desarrollado por:** Cristian Stiven Cuero — PISCO COMPANY TICS  
-> *Diseñado para sistemas empresariales legados y migración de Visual Basic 6.0 a Node.js.*
+El objetivo es ofrecer una API cómoda para definir modelos, consultar datos, realizar operaciones CRUD, relacionar tablas y trabajar con transacciones, sin obligar a reescribir todo el SQL de una aplicación antigua.
 
-[![npm version](https://img.shields.io/npm/v/firebird-orm.svg)](https://www.npmjs.com/package/firebird-orm)
-[![Node.js Version](https://img.shields.io/node/v/firebird-orm.svg)](https://nodejs.org/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+> **Estado del proyecto:** en desarrollo y estabilización. Esta documentación describe el uso previsto y las capacidades que se han trabajado en el repositorio; no significa que el paquete esté publicado ni que todas las funciones tengan el mismo nivel de validación en cada versión de Firebird.
 
----
+## ¿Para quién es?
 
-## ✨ Características Principales
+- Desarrolladores que comienzan un proyecto Node.js con Firebird.
+- Equipos que necesitan acceder desde Node.js a una base de datos existente.
+- Proyectos que migran gradualmente aplicaciones VB6, Delphi u otros sistemas.
+- Desarrolladores que prefieren combinar modelos ORM con SQL parametrizado para consultas complejas y procedimientos almacenados.
 
-| Característica | Descripción |
-| :--- | :--- |
-| **🚀 Driver Pure JS** | Usa `node-firebird` (protocolo wire nativo). **No requiere `fbclient.dll` / `libfbclient.so`**. Funciona en Docker, Lambda, Windows, Linux, Mac sin compilar nada. |
-| **🔧 API Tipo Sequelize** | `sequelize.define()`, `Model.findAll()`, `Model.create()`, `Op`, `fn`, `col`, `literal`, `Transaction`, `Hooks`. Curva de aprendizaje cero si vienes de Sequelize. |
-| **🛡️ Seguridad por defecto** | **Parametrización obligatoria** en todo el API. Prevención total de SQL Injection. Utilidades `SqlEscape.ident()` / `val()` para SQL dinámico seguro. |
-| **🔄 Transacciones ACID** | Pool de conexiones con **reserva exclusiva** por transacción. Soporte para `COMMIT`, `ROLLBACK`, aislamiento `SNAPSHOT` (FB 3.0+) / `READ_COMMITTED`. |
-| **🪝 Hooks y Validaciones** | `beforeCreate`, `afterUpdate`, `beforeDestroy`, etc. Validaciones `allowNull`, `unique`, `validate` integradas en el ciclo de vida. |
-| **📦 Migraciones CLI** | Sistema de migraciones versionado (`up`/`down`), tabla de control `firebird_orm_meta`, rollback automático en error. |
-| **🔗 Relaciones Completas** | `HasMany`, `BelongsTo`, `HasOne`, `BelongsToMany`. `include` en queries genera `JOINs` automáticos (LEFT/INNER). |
-| **⚡ Query Builder Avanzado** | `Op` (eq, ne, gt, like, in, between, and, or...), `fn()`, `col()`, `literal()`, `cast()`. Paginación adaptativa: `LIMIT/OFFSET` (FB 3.0+) vs `FIRST/SKIP/ROWS` (FB 2.5). |
-| **🗄️ Mapeo Legacy** | Soporte nativo para **tablas existentes**: `field`, `tableName`, `timestamps: false`, `freezeTableName`. Ideal para migraciones VB6/Delphi/PowerBuilder. |
-| **📊 Tipos Firebird Nativos** | `INTEGER`, `BIGINT`, `DECIMAL/NUMERIC` → **String en JS** (precisión exacta), `DATE`, `TIME`, `TIMESTAMP`, `BLOB SUB_TYPE TEXT/BINARY`, `BOOLEAN` (FB 3.0+), `CHAR`/`VARCHAR` con charset. |
-| **🐳 Testing Real** | Suite de tests de integración contra Firebird 2.5, 3.0, 4.0, 5.0 reales vía Docker. |
+## Qué hace y qué no hace
 
----
+FirebirdORM permite definir modelos JavaScript que representan tablas, consultar registros, insertar, actualizar y eliminar datos, declarar asociaciones y agrupar operaciones en transacciones.
 
-## 📦 Instalación
+No pretende reemplazar todo el SQL ni replicar cada característica de Sequelize. En una migración real es válido usar el ORM para CRUD y relaciones sencillas, y SQL nativo parametrizado para reportes, procedimientos almacenados y consultas específicas del negocio.
+
+## Estado y compatibilidad
+
+- Runtime objetivo: Node.js 18 o superior.
+- Driver: `node-firebird`, basado en el protocolo de comunicación de Firebird.
+- Versiones objetivo: Firebird 2.5, 3, 4 y 5.
+- La compatibilidad de cada función depende de las capacidades de la versión del servidor. No asumas que una característica probada en Firebird 3 también está validada en 2.5, 4 o 5.
+
+Las pruebas de integración y la matriz de versiones deben consultarse antes de desplegar una función en producción.
+
+## Instalación
+
+El repositorio todavía está en preparación para su distribución como paquete npm. Mientras no exista una versión publicada y verificada en npm, no se debe asumir que `npm install firebird-orm` está disponible.
+
+Cuando se publique, la instalación será:
 
 ```bash
 npm install firebird-orm
-# o
-yarn add firebird-orm
-# o
-pnpm add firebird-orm
 ```
 
-**Requisitos:**
-*   Node.js **>= 18 LTS**
-*   Acceso a servidor Firebird **2.5+** (3.0/4.0/5.0 recomendado)
+Para trabajar directamente con el código fuente del repositorio, clona el proyecto y sigue los scripts definidos en su `package.json`.
 
----
+## Primeros pasos
 
-## 🚀 Inicio Rápido (5 minutos)
-
-### 1. Conexión e Inicialización
+### 1. Crear una conexión
 
 ```javascript
-// src/config/db.js
-import { Sequelize } from 'firebird-orm';
+import { Sequelize } from './src/index.js';
 
-export const sequelize = new Sequelize({
-  host: 'localhost',
-  port: 3050,           // 3053 para FB 2.5 clásico
-  database: '/var/lib/firebird/data/mi_base.fdb',
+const sequelize = new Sequelize({
+  host: '127.0.0.1',
+  port: 3050,
+  database: '/ruta/servidor/mi_base.fdb',
   user: 'SYSDBA',
-  password: 'masterkey',
-  
-  // Pool de conexiones (opcional, valores por defecto mostrados)
-  pool: {
-    min: 0,
-    max: 10,
-    idle: 10000,
-    acquire: 30000
-  }
+  password: process.env.FIREBIRD_PASSWORD
 });
 
-// Inicializar (detecta versión FB automáticamente)
 await sequelize.init();
-console.log(`Conectado a Firebird ${sequelize.version}`);
+
+console.log('Conectado a Firebird:', sequelize.version);
 ```
 
-### 2. Definir Modelos (Nuevos o Legacy)
+La ruta de `database` es la ruta que el servidor Firebird puede resolver, no necesariamente una ruta de tu equipo cliente. En producción, guarda las credenciales en variables de entorno y no las escribas en el código.
+
+### 2. Definir un modelo
+
+Un modelo representa una tabla. Cada propiedad del objeto de atributos representa una columna lógica que utilizará tu código JavaScript.
 
 ```javascript
-// src/models/Usuario.js
-import { DataTypes } from 'firebird-orm';
-import { sequelize } from '../config/db.js';
+import { DataTypes } from './src/index.js';
 
-// Tabla NUEVA: el ORM puede crearla con sequelize.sync()
-export const Usuario = sequelize.define('Usuario', {
-  id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
-  email: { type: DataTypes.STRING(100), allowNull: false, unique: true },
-  nombre: { type: DataTypes.STRING(50), allowNull: false },
-  activo: { type: DataTypes.SMALLINT, defaultValue: 1 }
-}, {
-  tableName: 'usuarios',
-  timestamps: true // Crea created_at / updated_at automáticamente
-});
-
-// Tabla LEGACY (VB6, Delphi, etc.): NO tocamos la BD
-export const ClienteLegacy = sequelize.define('ClienteLegacy', {
-  // Mapeo campo a campo
-  id: { type: DataTypes.INTEGER, field: 'COD_CLIENTE', primaryKey: true },
-  razonSocial: { type: DataTypes.STRING(100), field: 'RAZON_SOCIAL' },
-  fechaIngreso: { type: DataTypes.DATE, field: 'FEC_INGRESO' },
-  limiteCredito: { 
-    type: DataTypes.DECIMAL(15, 2), // Llega como STRING a JS para precisión exacta
-    field: 'LIM_CREDITO',
-    get() { return parseFloat(this.getDataValue('limiteCredito')); } // Helper opcional
+const Cliente = sequelize.define('Cliente', {
+  id: {
+    type: DataTypes.INTEGER,
+    primaryKey: true,
+    field: 'IDCLIENTE'
+  },
+  nombre: {
+    type: DataTypes.STRING(80),
+    allowNull: false,
+    field: 'NOMBRE'
+  },
+  activo: {
+    type: DataTypes.SMALLINT,
+    field: 'ACTIVO',
+    defaultValue: 1
   }
 }, {
-  tableName: 'CLIENTES',      // Nombre real en BD (mayúsculas)
-  timestamps: false,          // La tabla legacy no tiene created_at
-  freezeTableName: true       // Evita pluralización automática
+  tableName: 'TBLCLIENTES',
+  timestamps: false
 });
 ```
 
-### 3. CRUD Básico
+Este ejemplo mapea una tabla existente. `tableName` indica el nombre físico de la tabla; `field` indica el nombre físico de una columna cuando es distinto del nombre JavaScript. `timestamps: false` evita asumir que existen columnas de creación y actualización.
+
+### 3. Elegir cómo se genera la clave primaria
+
+Hay dos situaciones distintas. No marques todas las claves primarias como autogeneradas.
+
+**La base de datos genera la PK al insertar:** utiliza `autoGenerated: true` solamente cuando el INSERT puede omitir esa columna y el mecanismo de Firebird (por ejemplo, un trigger) asigna el valor. El ORM prepara el INSERT sin esa columna y solicita el valor generado mediante el mecanismo de retorno implementado.
 
 ```javascript
-import { Usuario } from './models/Usuario.js';
-import { Op, fn, col } from 'firebird-orm';
-
-// CREATE
-const nuevo = await Usuario.create({ 
-  email: 'juan@empresa.com', 
-  nombre: 'Juan Pérez' 
+const Abono = sequelize.define('Abono', {
+  id: {
+    type: DataTypes.INTEGER,
+    primaryKey: true,
+    autoGenerated: true,
+    field: 'IDABONO'
+  },
+  contrato: {
+    type: DataTypes.STRING(15),
+    field: 'IDSCONTRATO'
+  },
+  valor: {
+    type: DataTypes.DECIMAL(18, 2),
+    field: 'ABONO'
+  }
+}, {
+  tableName: 'TBLABONOS',
+  timestamps: false
 });
 
-// READ (con Query Builder)
-const usuarios = await Usuario.findAll({
+// No se envía id: el trigger de la tabla debe generarlo.
+const abono = await Abono.create({
+  contrato: 'PA000123',
+  valor: 150000
+});
+
+console.log(abono.id);
+```
+
+Antes de usarlo, confirma que la tabla realmente genera la PK cuando se omite en el INSERT y que el flujo de retorno está soportado por la versión de Firebird utilizada.
+
+**La aplicación obtiene la PK antes del INSERT:** declara `primaryKey: true`, pero no `autoGenerated`. Por ejemplo, si un procedimiento almacenado entrega un consecutivo y la aplicación construye el identificador, ese valor se pasa explícitamente al modelo.
+
+```javascript
+const Fallecido = sequelize.define('Fallecido', {
+  idContrato: {
+    type: DataTypes.STRING(15),
+    primaryKey: true,
+    field: 'IDSCONTRATO'
+  },
+  contratista: {
+    type: DataTypes.STRING(60),
+    field: 'CONTRATISTA'
+  }
+}, {
+  tableName: 'TBLFALLECIDO',
+  timestamps: false
+});
+
+// El procedimiento y la construcción del identificador dependen
+// de la lógica de tu base de datos.
+const idContrato = 'PA000123';
+
+await Fallecido.create({
+  idContrato,
+  contratista: 'Ejemplo'
+});
+```
+
+La diferencia es importante: que un valor provenga originalmente de un generador o procedimiento de Firebird no significa que el ORM deba omitirlo del INSERT. `autoGenerated` describe el comportamiento del INSERT, no el origen histórico del número.
+
+Más detalles: [Definición de modelos y claves primarias](docs/API_REFERENCE.md#claves-primarias-manuales-y-autogeneradas).
+
+### 4. Consultar registros
+
+```javascript
+import { Op } from './src/index.js';
+
+const clientes = await Cliente.findAll({
   where: {
     activo: 1,
-    [Op.or]: [
-      { nombre: { [Op.like]: 'Juan%' } },
-      { email: { [Op.iLike]: '%@empresa.com' } }
-    ]
+    nombre: { [Op.like]: 'MAR%' }
   },
   order: [['nombre', 'ASC']],
   limit: 20,
   offset: 0
 });
 
-// UPDATE
-await Usuario.update({ activo: 0 }, { where: { id: nuevo.id } });
-
-// DELETE
-await Usuario.destroy({ where: { id: nuevo.id } });
-
-// AGGREGATES
-const total = await Usuario.count({ where: { activo: 1 } });
-const stats = await Usuario.findOne({
-  attributes: [
-    [fn('COUNT', col('id')), 'total'],
-    [fn('AVG', fn('CAST', col('limiteCredito'), 'DECIMAL(15,2)')), 'promedio']
-  ],
+const cliente = await Cliente.findByPk(10);
+const primero = await Cliente.findOne({
   where: { activo: 1 }
 });
 ```
 
-### 4. Relaciones y Eager Loading
+Los valores de las condiciones se envían como parámetros. Para paginación y operadores disponibles, revisa la referencia de API.
+
+### 5. Crear, actualizar y eliminar
 
 ```javascript
-// src/models/index.js
-import { Usuario, Pedido, Producto } from './models.js';
+const nuevo = await Cliente.create({
+  nombre: 'María',
+  activo: 1
+});
 
-// 1:N
-Usuario.hasMany(Pedido, { foreignKey: 'usuario_id', as: 'pedidos' });
-Pedido.belongsTo(Usuario, { foreignKey: 'usuario_id', as: 'usuario' });
+await Cliente.update(
+  { activo: 0 },
+  { where: { id: nuevo.id } }
+);
 
-// N:M
-Pedido.belongsToMany(Producto, { through: 'pedido_productos', foreignKey: 'pedido_id' });
-Producto.belongsToMany(Pedido, { through: 'pedido_productos', foreignKey: 'producto_id' });
-
-// Query con JOIN automático
-const usuariosConPedidos = await Usuario.findAll({
-  include: [{
-    model: Pedido,
-    as: 'pedidos',
-    where: { estado: 'PENDIENTE' },
-    required: false, // LEFT JOIN
-    include: [{ model: Producto, as: 'productos' }]
-  }]
+await Cliente.destroy({
+  where: { id: nuevo.id }
 });
 ```
 
-### 5. Transacciones Seguras
+Ejecuta escrituras primero en una base de pruebas o una copia controlada de tu base de datos. Comprueba las condiciones `where` antes de ejecutar UPDATE o DELETE.
+
+### 6. Usar SQL nativo parametrizado
+
+No todas las consultas deben convertirse en modelos. Para procedimientos almacenados, reportes y SQL específico, utiliza SQL parametrizado:
 
 ```javascript
-import { Transaction } from 'firebird-orm';
+const filas = await sequelize.queryRaw(
+  'SELECT IDCLIENTE, NOMBRE FROM TBLCLIENTES WHERE ACTIVO = ?',
+  { replacements: [1] }
+);
+```
+
+Los signos `?` son marcadores de valores. Los valores se pasan en el array `replacements`; no los concatenes directamente al SQL.
+
+### 7. Transacciones
+
+```javascript
+import { Transaction } from './src/index.js';
 
 const tx = await Transaction.start(sequelize);
+
 try {
-  const user = await Usuario.create({ email: 'tx@test.com', nombre: 'Tx User' }, { transaction: tx });
-  await Pedido.create({ usuario_id: user.id, total: 100 }, { transaction: tx });
-  
-  // Si algo falla aquí, NADA se guarda
+  await Cliente.create(
+    { nombre: 'Cliente de prueba', activo: 1 },
+    { transaction: tx }
+  );
+
+  await sequelize.queryRaw(
+    'UPDATE TBLRESUMEN SET TOTAL = TOTAL + ? WHERE ID = ?',
+    { replacements: [1, 1], transaction: tx }
+  );
+
   await tx.commit();
-} catch (err) {
+} catch (error) {
   await tx.rollback();
-  throw err;
+  throw error;
 }
 ```
 
-### 6. SQL Nativo Seguro (Para SPs Legacy, Vistas, etc.)
+Todas las operaciones que deban confirmarse o revertirse juntas deben recibir la misma transacción.
 
-```javascript
-import { SqlEscape } from 'firebird-orm';
+## Documentación
 
-// Ejecutar SP existente (VB6/Delphi legacy)
-const resultado = await sequelize.queryRaw(
-  'SELECT * FROM SP_CALCULAR_TOTALES(?, ?)', 
-  { replacements: [clienteId, anio] }
-);
+| Documento | Para qué sirve |
+|---|---|
+| [Guía de documentación](docs/README.md) | Orden recomendado para aprender el ORM. |
+| [Referencia de API](docs/API_REFERENCE.md) | Conexión, modelos, atributos, consultas, operadores y SQL nativo. |
+| [Ejemplos](docs/EXAMPLES.md) | Ejemplos explicados paso a paso. |
+| [Transacciones](docs/TRANSACTIONS.md) | Inicio, uso, commit y rollback. |
+| [Migraciones](docs/MIGRATIONS.md) | Estado y uso documentado del sistema de migraciones. |
+| [Estado del proyecto](docs/SESSION_STATE.md) | Decisiones técnicas y validaciones conocidas. |
 
-// DDL Dinámico seguro (nombres de tabla/columna variables)
-const tabla = 'LOG_' + anio;
-await sequelize.queryRaw(
-  `SELECT * FROM ${SqlEscape.ident(tabla)} WHERE ${SqlEscape.ident('FECHA')} > ?`,
-  { replacements: [fechaInicio] }
-);
-```
+## Consideraciones importantes
 
----
+- No uses `autoGenerated: true` sin comprobar el trigger, generator o mecanismo real de la tabla.
+- No supongas que una tabla heredada tiene columnas `createdAt` o `updatedAt`; usa `timestamps: false` si no existen.
+- Mantén los nombres físicos de las columnas mediante `field`.
+- Usa parámetros para todos los valores de SQL.
+- Los nombres de tablas y columnas no se parametrizan como valores; si son dinámicos, valídalos mediante una lista permitida y las utilidades de identificadores disponibles.
+- El driver `node-firebird` representa valores numéricos mediante tipos de JavaScript que pueden perder exactitud en magnitudes extremas. Revisa la sección de tipos numéricos de la referencia antes de manejar importes límite.
+- No ejecutes pruebas CRUD sobre producción. Utiliza una base de pruebas o una copia restaurable.
 
-## 📚 Documentación Técnica Completa
+## Licencia
 
-Para uso en producción y migraciones complejas, consulta la **Referencia Técnica**:
-
-| Documento | Contenido |
-| :--- | :--- |
-| 📖 **[API Reference](docs/API_REFERENCE.md)** | Configuración completa, `define()`, opciones de query, operadores `Op`, funciones SQL (`fn`, `col`, `literal`). |
-| 🔧 **[Transacciones](docs/TRANSACTIONS.md)** | Ciclo de vida ACID, aislamiento, manejo de deadlocks, reservas de pool. |
-| 📦 **[Migraciones](docs/MIGRATIONS.md)** | Esquema de migraciones, `QueryInterface`, CLI, versionado. |
-| 💡 **[Ejemplos](docs/EXAMPLES.md)** | Casos de uso listos para copiar/pegar. |
-| 🪝 **[Hooks y SQL Nativo](docs/HOOKS_AND_NATIVE_SQL.md)** | Ciclo de vida (before/after Create/Update/Destroy), `queryRaw` seguro con `replacements`, `SqlEscape`. |
-
----
-
-## 🗺️ Roadmap / Estado
-
-| Fase | Estado | Descripción |
-| :--- | :--- | :--- |
-| **0** | ✅ | Fundación: Repo, Tooling, CI, Docker Matrix |
-| **1** | ✅ | Conexión: Pool, Dialect, VersionDetector, Adapter |
-| **2** | ✅ | Modelos: DataTypes, Model (Proxy), Factory, `define()` |
-| **3** | ✅ | Query/CRUD: QueryGenerator, Op, fn/col, Paginación FB 2.5/3+ |
-| **4** | ✅ | Relaciones: HasMany, BelongsTo, HasOne, BelongsToMany, Include/JOIN |
-| **5** | ✅ | Transacciones, Hooks, Validaciones |
-| **6** | ✅ | Migraciones + CLI |
-| **7** | ✅ | SQL Nativo (`queryRaw`), `SqlEscape`, SPs Legacy |
-| **8** | ✅ | **Documentación Técnica, Testing Exhaustivo** |
-| **9** | ⏳ | Build Dual (ESM/CJS), `.d.ts`, Publicación npm |
-
----
-
-## 🐳 Docker para Desarrollo Local
-
-```yaml
-# docker-compose.yml (incluido en repo)
-services:
-  firebird-2.5:
-    image: jacobalberty/firebird:2.5.9
-    ports: ["3053:3050"]
-    environment:
-      - ISC_PASSWORD=masterkey
-    volumes:
-      - fb25-data:/firebird/data
-
-  firebird-3.0:
-    image: jacobalberty/firebird:3.0.10
-    ports: ["3050:3050"]
-    environment:
-      - ISC_PASSWORD=masterkey
-    volumes:
-      - fb3-data:/var/lib/firebird/data
-
-  firebird-4.0:
-    image: jacobalberty/firebird:4.0.3
-    ports: ["3051:3050"]
-    environment:
-      - ISC_PASSWORD=masterkey
-    volumes:
-      - fb4-data:/var/lib/firebird/data
-
-  firebird-5.0:
-    image: jacobalberty/firebird:5.0.0
-    ports: ["3052:3050"]
-    environment:
-      - ISC_PASSWORD=masterkey
-    volumes:
-      - fb5-data:/var/lib/firebird/data
-
-volumes:
-  fb25-data: fb3-data: fb4-data: fb5-data:
-```
-
-```bash
-docker-compose up -d
-npm run test:int
-```
-
----
-
-## 🧪 Testing
-
-```bash
-# Unit tests (mocked, rápido)
-npm run test:unit
-
-# Integration tests (requiere Docker con FB 2.5, 3.0, 4.0, 5.0)
-npm run test:int
-
-# Todo + Coverage
-npm run test
-```
-
----
-
-## 🤝 Contribuir
-
-1.  Fork el repo
-2.  Crea rama: `git checkout -b feature/mi-feature`
-3.  Añade tests (unit + integration si toca BD)
-4.  `npm run lint && npm run test`
-5.  Push y abre PR
-
----
-
-## 📄 Licencia
-
-**MIT** - Libre para uso comercial, modificación, distribución. Ver `LICENSE`.
-
----
-
-## 🙏 Agradecimientos
-
-*   Equipo de **Firebird SQL** por el mejor motor embebido/servidor open source.
-*   **node-firebird** (hgourvest) por la implementación pura del wire protocol.
-*   **Sequelize** por la API de referencia que inspiró este diseño.
-
-
-**DESAROLLADO CON ❤️ POR CRISTIAN STIVEN CUERO**
+MIT. Consulta el archivo [LICENSE](LICENSE).
