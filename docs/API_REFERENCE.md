@@ -2,7 +2,7 @@
 
 Esta guía explica los conceptos y métodos principales de FirebirdORM. Está escrita para desarrolladores que conocen JavaScript, pero que pueden no haber utilizado antes este ORM.
 
-> **Importante:** FirebirdORM está en desarrollo. La API está inspirada en Sequelize, pero no es una implementación idéntica. Comprueba los ejemplos contra la versión del código que estás utilizando y valida las funciones dependientes del servidor en tu versión de Firebird.
+> **Importante:** FirebirdORM 0.1.0 ofrece una API inspirada en Sequelize, pero no es una implementación idéntica. Comprueba las funciones dependientes del servidor en la versión de Firebird que utiliza tu aplicación.
 
 ## Contenido
 
