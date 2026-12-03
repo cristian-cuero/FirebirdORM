@@ -126,7 +126,7 @@ async function handleCreateMigration(name, migrationsPath) {
  * Fecha: ${new Date().toISOString()}
  */
 
-import { DataTypes } from 'firebird-orm';
+import { DataTypes } from '@cristian_cuero/firebird-orm';
 
 export default {
   /**
