@@ -1,5 +1,5 @@
 {
-  "name": "firebird-orm",
+  "name": "@cristian_cuero/firebird-orm",
   "version": "0.1.0",
   "description": "Firebird ORM for Node.js - Sequelize-inspired API with native Firebird support",
   "type": "module",
