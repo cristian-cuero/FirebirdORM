@@ -9,8 +9,8 @@
  *
  * O extendiendo esta clase:
  *   class MiMigracion extends Migration {
- *     async up(queryInterface) { ... }
- *     async down(queryInterface) { ... }
+ *     async up(_queryInterface) { ... }
+ *     async down(_queryInterface) { ... }
  *   }
  */
 export class Migration {
@@ -23,7 +23,7 @@ export class Migration {
    * @param {QueryInterface} queryInterface
    * @returns {Promise<void>}
    */
-  async up(queryInterface) {
+  async up(_queryInterface) {
     throw new Error('Método up() no implementado');
   }
 
@@ -32,7 +32,7 @@ export class Migration {
    * @param {QueryInterface} queryInterface
    * @returns {Promise<void>}
    */
-  async down(queryInterface) {
+  async down(_queryInterface) {
     throw new Error('Método down() no implementado');
   }
 }
