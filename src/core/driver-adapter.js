@@ -10,7 +10,7 @@ export class IDriverAdapter {
    * Conecta a la base de datos o crea un pool.
    * @param {object} config - Configuración de conexión (host, port, database, user, password, etc.)
    */
-  async createPool(config) {
+  async createPool(_config) {
     throw new Error('Method createPool() must be implemented');
   }
 
@@ -21,7 +21,7 @@ export class IDriverAdapter {
    * @param {Array<any>} params - Parámetros para la consulta
    * @returns {Promise<any>} - Resultado de la ejecución
    */
-  async execute(connection, sql, params = []) {
+  async execute(_connection, _sql, _params = []) {
     throw new Error('Method execute() must be implemented');
   }
 
@@ -30,7 +30,7 @@ export class IDriverAdapter {
    * @param {object} pool - Instancia del pool
    * @returns {Promise<object>} - Conexión reservada
    */
-  async reserveConnection(pool) {
+  async reserveConnection(_pool) {
     throw new Error('Method reserveConnection() must be implemented');
   }
 
@@ -38,7 +38,7 @@ export class IDriverAdapter {
    * Libera una conexión reservada.
    * @param {object} connection - Conexión reservada
    */
-  async releaseConnection(connection) {
+  async releaseConnection(_connection) {
     throw new Error('Method releaseConnection() must be implemented');
   }
 
@@ -46,7 +46,7 @@ export class IDriverAdapter {
    * Inicia una transacción.
    * @param {object} connection - Conexión activa
    */
-  async startTransaction(connection) {
+  async startTransaction(_connection) {
     throw new Error('Method startTransaction() must be implemented');
   }
 
@@ -54,7 +54,7 @@ export class IDriverAdapter {
    * Confirma una transacción.
    * @param {object} connection - Conexión activa con transacción
    */
-  async commit(connection) {
+  async commit(_connection) {
     throw new Error('Method commit() must be implemented');
   }
 
@@ -62,7 +62,7 @@ export class IDriverAdapter {
    * Revierte una transacción.
    * @param {object} connection - Conexión activa con transacción
    */
-  async rollback(connection) {
+  async rollback(_connection) {
     throw new Error('Method rollback() must be implemented');
   }
 
@@ -70,7 +70,7 @@ export class IDriverAdapter {
    * Cierra la conexión o el pool.
    * @param {object} connection - Conexión o pool
    */
-  async close(connection) {
+  async close(_connection) {
     throw new Error('Method close() must be implemented');
   }
 }
