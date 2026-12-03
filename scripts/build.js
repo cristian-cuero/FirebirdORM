@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 /**
  * Build script for firebird-orm
  * Generates: ESM (dist/esm), CJS (dist/cjs), Types (dist/types)
@@ -15,6 +14,8 @@ import {
 } from 'fs';
 import { resolve, dirname } from 'path';
 import { fileURLToPath } from 'url';
+import { execSync } from 'child_process';
+import { build } from 'esbuild';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(__dirname, '..');
@@ -51,13 +52,15 @@ function createDirs() {
 
 function copyRecursive(src, dest) {
   const stat = statSync(src);
+
   if (stat.isDirectory()) {
     if (!existsSync(dest)) mkdirSync(dest, { recursive: true });
+
     for (const entry of readdirSync(src)) {
       copyRecursive(resolve(src, entry), resolve(dest, entry));
     }
   } else if (src.endsWith('.js')) {
-    let content = readFileSync(src, 'utf-8');
+    const content = readFileSync(src, 'utf-8');
     writeFileSync(dest, content);
   } else {
     cpSync(src, dest);
@@ -66,34 +69,63 @@ function copyRecursive(src, dest) {
 
 function generateTypes() {
   log('Generating TypeScript declarations...');
-  // Will be handled by tsc separately via npm script
-  log('Run: npx tsc -p jsconfig.json to generate .d.ts');
+
+  try {
+    execSync('npx tsc -p jsconfig.json', {
+      stdio: 'inherit',
+      cwd: ROOT,
+    });
+
+    log('TypeScript declarations generated successfully');
+  } catch (err) {
+    console.error('[build] TypeScript declaration generation failed.');
+    throw err;
+  }
 }
 
-// Main
-try {
-  if (!ONLY_ESM && !ONLY_CJS && !ONLY_TYPES) {
-    clean();
-  }
-  createDirs();
-
-  if (!ONLY_TYPES) {
-    if (!ONLY_CJS) {
-      copyRecursive(SRC, ESM_DIR);
-      log('ESM build ready');
+async function main() {
+  try {
+    if (!ONLY_ESM && !ONLY_CJS && !ONLY_TYPES) {
+      clean();
     }
-    if (!ONLY_ESM) {
-      copyRecursive(SRC, CJS_DIR);
-      log('CJS build ready');
+
+    createDirs();
+
+    if (!ONLY_TYPES) {
+      if (!ONLY_CJS) {
+        copyRecursive(SRC, ESM_DIR);
+        log('ESM build ready');
+      }
+
+      if (!ONLY_ESM) {
+        await build({
+          entryPoints: [resolve(SRC, 'index.js')],
+          bundle: true,
+          platform: 'node',
+          format: 'cjs',
+          target: 'node18',
+          outfile: resolve(CJS_DIR, 'index.js'),
+          external: ['node-firebird', 'dotenv'],
+        });
+
+        writeFileSync(
+          resolve(CJS_DIR, 'package.json'),
+          JSON.stringify({ type: 'commonjs' }, null, 2)
+        );
+
+        log('CJS build ready with esbuild');
+      }
     }
-  }
 
-  if (!ONLY_ESM && !ONLY_CJS) {
-    generateTypes();
-  }
+    if (!ONLY_ESM && !ONLY_CJS) {
+      generateTypes();
+    }
 
-  log('Build complete!');
-} catch (err) {
-  console.error('[build] Error:', err);
-  process.exit(1);
+    log('Build complete!');
+  } catch (err) {
+    console.error('[build] Error:', err);
+    process.exitCode = 1;
+  }
 }
+
+main();
