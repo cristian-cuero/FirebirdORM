@@ -17,7 +17,7 @@ async function verify() {
     if (err) throw err;
     console.log('   Conexión obtenida.');
 
-    db.query('SELECT 1 FROM RDB$DATABASE', [], (err, res) => {
+    db.query('SELECT 1 FROM RDB$DATABASE', [], (err, _res) => {
       if (err) throw err;
       console.log('   Query ejecutado.');
 
@@ -27,7 +27,7 @@ async function verify() {
       console.log('   Detach ejecutado.');
       
       // Intentar usar db de nuevo después de detach
-      db.query('SELECT 1 FROM RDB$DATABASE', [], (err, res) => {
+      db.query('SELECT 1 FROM RDB$DATABASE', [], (err, _res) => {
         if (err) {
             console.log('   Correcto: Query falló tras detach:', err.message);
         } else {
