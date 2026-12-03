@@ -150,7 +150,6 @@ export class Model {
               // Asignar solo una vez, usando el nombre lógico del atributo
               if (instance.dataValues[pk] !== val) {
                 instance.dataValues[pk] = val;
-                instance[pk] = val;
               }
             }
           }
@@ -284,7 +283,6 @@ export class Model {
                 // Asignar solo una vez, usando el nombre lógico del atributo
                 if (this.dataValues[primaryKey] !== val) {
                   this.dataValues[primaryKey] = val;
-                  this[primaryKey] = val;
                 }
               }
             }
