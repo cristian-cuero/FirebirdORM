@@ -1,4 +1,3 @@
-import { DataTypes } from '../core/data-types.js';
 import { QueryGenerator } from '../query/query-generator.js';
 
 /**
@@ -52,7 +51,7 @@ export class QueryInterface {
     return sql;
   }
 
-  _formatDefaultValue(value, type) {
+  _formatDefaultValue(value, _type) {
     if (value === null) return 'NULL';
     if (typeof value === 'function') return value(); // ej: DataTypes.NOW
     if (typeof value === 'string') return `'${value}'`;
@@ -66,7 +65,7 @@ export class QueryInterface {
    * @param {object} attributes - Definición de columnas { nombre: { type, allowNull, ... } }
    * @param {object} options - Opciones adicionales
    */
-  async createTable(tableName, attributes, options = {}) {
+  async createTable(tableName, attributes, _options = {}) {
     const columnsSql = Object.entries(attributes).map(([name, def]) =>
       this._getColumnSql(name, def)
     ).join(', ');
@@ -117,7 +116,6 @@ export class QueryInterface {
    * Cambia la definición de una columna (tipo, constraints, etc)
    */
   async changeColumn(tableName, columnName, definition) {
-    const columnSql = this._getColumnSql(columnName, definition);
     // Firebird: ALTER TABLE ... ALTER COLUMN ... TYPE ...
     const sql = `ALTER TABLE "${tableName}" ALTER "${columnName}" TYPE ${definition.type.toSql()}`;
 
