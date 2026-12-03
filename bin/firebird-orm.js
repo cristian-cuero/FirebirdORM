@@ -131,7 +131,7 @@ import { DataTypes } from '@cristian_cuero/firebird-orm';
 export default {
   /**
    * Ejecutar migración (hacia adelante)
-   * @param {import('firebird-orm').QueryInterface} queryInterface
+   * @param {import('@cristian_cuero/firebird-orm').QueryInterface} queryInterface
    */
   async up(queryInterface) {
     // Ejemplo:
@@ -144,7 +144,7 @@ export default {
 
   /**
    * Revertir migración (hacia atrás)
-   * @param {import('firebird-orm').QueryInterface} queryInterface
+   * @param {import('@cristian_cuero/firebird-orm').QueryInterface} queryInterface
    */
   async down(queryInterface) {
     // Ejemplo:
