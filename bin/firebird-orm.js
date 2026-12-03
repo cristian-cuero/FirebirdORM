@@ -22,9 +22,9 @@ import { config } from 'dotenv';
 config({ path: resolve(process.cwd(), '.env') });
 
 // Importar internos del ORM
-import { Sequelize } from '../src/core/sequelize.js';
-import { Migrator } from '../src/migrations/migrator.js';
-import { DataTypes } from '../src/core/data-types.js';
+import { Sequelize } from '../dist/esm/core/sequelize.js';
+import { Migrator } from '../dist/esm/migrations/migrator.js';
+import { DataTypes } from '../dist/esm/core/data-types.js';
 
 async function main() {
   const args = process.argv.slice(2);
