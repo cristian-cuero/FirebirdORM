@@ -296,8 +296,6 @@ export class QueryGenerator {
    * Parsea un operador específico
    */
   _parseOperator(field, operator, value) {
-    const params = [];
-
     // Manejar Fn, Col, Literal, Cast como valores
     const isSpecial = value instanceof Fn || value instanceof Col || value instanceof Literal || value instanceof Cast;
 
