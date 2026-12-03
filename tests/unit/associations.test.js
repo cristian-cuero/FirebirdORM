@@ -227,7 +227,6 @@ describe('Verification Phase 4 - Associations', () => {
     const Student = sequelize.define('Student', { id: DataTypes.INTEGER });
     const Course = sequelize.define('Course', { id: DataTypes.INTEGER, title: DataTypes.STRING() });
     const student = new Student({ id: 12 });
-    const existing = new Course({ id: 8, title: 'Existente' });
     const next = new Course({ id: 9, title: 'Nuevo' });
     const transaction = { id: 'tx-set' };
     sequelize.query = jest.fn().mockResolvedValue([]);
