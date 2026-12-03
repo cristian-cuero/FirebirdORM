@@ -7,7 +7,7 @@ Ejemplo: registrar un pago y actualizar el saldo asociado. Si falla una de las o
 ## 1. Iniciar una transacción
 
 ```javascript
-import { Transaction } from 'firebird-orm';
+import { Transaction } from '@cristian_cuero/firebird-orm';
 
 const tx = await Transaction.start(sequelize);
 ```
