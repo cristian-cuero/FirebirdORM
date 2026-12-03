@@ -360,7 +360,7 @@ export class Model {
       }
 
       // Procesar cada include con su asociación real
-      for (const { targetModel, association, isCollection, alias } of includesWithAssoc) {
+      for (const { targetModel, isCollection, alias } of includesWithAssoc) {
         if (!alias) continue;
 
         const targetColumnAliases = aliasesByTable.get(targetModel.tableName);
