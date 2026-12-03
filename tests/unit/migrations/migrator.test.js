@@ -1,6 +1,5 @@
 import { Migrator } from '../../../src/migrations/migrator.js';
 import { Migration } from '../../../src/migrations/migration.js';
-import { DataTypes } from '../../../src/core/data-types.js';
 
 describe('Migrator - Migraciones', () => {
   let mockSequelize;
