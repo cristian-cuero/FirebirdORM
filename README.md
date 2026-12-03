@@ -33,7 +33,7 @@ Las pruebas de integración y la matriz de versiones deben consultarse antes de 
 Instala el paquete desde npm:
 
 ```bash
-npm install firebird-orm
+npm install @cristian_cuero/firebird-orm
 ```
 
 Si la versión 0.1.0 aún no aparece en el registro, espera a que finalice su publicación o instala temporalmente desde el repositorio. Para desarrollar el ORM, clona el proyecto y sigue los scripts definidos en `package.json`.
@@ -43,7 +43,7 @@ Si la versión 0.1.0 aún no aparece en el registro, espera a que finalice su pu
 ### 1. Crear una conexión
 
 ```javascript
-import { Sequelize } from 'firebird-orm';
+import { Sequelize } from '@cristian_cuero/firebird-orm';
 
 const sequelize = new Sequelize({
   host: '127.0.0.1',
@@ -65,7 +65,7 @@ La ruta de `database` es la ruta que el servidor Firebird puede resolver, no nec
 Un modelo representa una tabla. Cada propiedad del objeto de atributos representa una columna lógica que utilizará tu código JavaScript.
 
 ```javascript
-import { DataTypes } from 'firebird-orm';
+import { DataTypes } from '@cristian_cuero/firebird-orm';
 
 const Cliente = sequelize.define('Cliente', {
   id: {
@@ -164,7 +164,7 @@ Más detalles: [Definición de modelos y claves primarias](docs/API_REFERENCE.md
 ### 4. Consultar registros
 
 ```javascript
-import { Op } from 'firebird-orm';
+import { Op } from '@cristian_cuero/firebird-orm';
 
 const clientes = await Cliente.findAll({
   where: {
@@ -220,7 +220,7 @@ Los signos `?` son marcadores de valores. Los valores se pasan en el array `repl
 ### 7. Transacciones
 
 ```javascript
-import { Transaction } from 'firebird-orm';
+import { Transaction } from '@cristian_cuero/firebird-orm';
 
 const tx = await Transaction.start(sequelize);
 
