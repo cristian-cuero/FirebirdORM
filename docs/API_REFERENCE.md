@@ -37,7 +37,7 @@ El ORM traduce operaciones sobre modelos a sentencias SQL de Firebird. No crea n
 En un proyecto que ya tenga instalado el paquete:
 
 ```javascript
-import { Sequelize } from 'firebird-orm';
+import { Sequelize } from '@cristian_cuero/firebird-orm';
 
 const sequelize = new Sequelize({
   host: 'localhost',
@@ -86,7 +86,7 @@ No guardes contraseñas en el repositorio. Usa variables de entorno o un gestor 
 La función `define()` registra un modelo en la instancia de Sequelize.
 
 ```javascript
-import { DataTypes } from 'firebird-orm';
+import { DataTypes } from '@cristian_cuero/firebird-orm';
 
 const Cliente = sequelize.define('Cliente', {
   id: {
@@ -323,7 +323,7 @@ const total = await Cliente.count({
 Importa `Op` desde el paquete:
 
 ```javascript
-import { Op } from 'firebird-orm';
+import { Op } from '@cristian_cuero/firebird-orm';
 
 const filas = await Cliente.findAll({
   where: {
@@ -462,7 +462,7 @@ Los parámetros representan valores, no nombres de tabla o columna. Para identif
 Una transacción permite que varias operaciones se confirmen juntas o se reviertan juntas.
 
 ```javascript
-import { Transaction } from 'firebird-orm';
+import { Transaction } from '@cristian_cuero/firebird-orm';
 
 const tx = await Transaction.start(sequelize);
 
