@@ -12,7 +12,7 @@ export class Fn {
     this.args = args;
   }
 
-  toSQL(dialect) {
+  toSQL(_dialect) {
     const formattedArgs = this.args.map(arg => {
       if (arg instanceof Fn) return arg.toSQL(dialect);
       if (arg instanceof Col) return arg.toSQL(dialect);
@@ -45,7 +45,7 @@ export class Col {
     this.name = name;
   }
 
-  toSQL(dialect) {
+  toSQL(_dialect) {
     // Si contiene punto, asumimos que es "tabla.columna"
     if (this.name.includes('.')) {
       const [table, column] = this.name.split('.');
@@ -68,7 +68,7 @@ export class Literal {
     this.value = value;
   }
 
-  toSQL(dialect) {
+  toSQL(_dialect) {
     return this.value;
   }
 
@@ -86,7 +86,7 @@ export class Cast {
     this.type = type;
   }
 
-  toSQL(dialect) {
+  toSQL(_dialect) {
     const exprSQL = this.expr instanceof Fn ? this.expr.toSQL(dialect)
       : this.expr instanceof Col ? this.expr.toSQL(dialect)
       : this.expr instanceof Literal ? this.expr.toSQL(dialect)
