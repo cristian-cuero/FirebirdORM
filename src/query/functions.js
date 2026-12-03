@@ -12,7 +12,7 @@ export class Fn {
     this.args = args;
   }
 
-  toSQL(_dialect) {
+  toSQL(dialect) {
     const formattedArgs = this.args.map(arg => {
       if (arg instanceof Fn) return arg.toSQL(dialect);
       if (arg instanceof Col) return arg.toSQL(dialect);
@@ -86,7 +86,7 @@ export class Cast {
     this.type = type;
   }
 
-  toSQL(_dialect) {
+  toSQL(dialect) {
     const exprSQL = this.expr instanceof Fn ? this.expr.toSQL(dialect)
       : this.expr instanceof Col ? this.expr.toSQL(dialect)
       : this.expr instanceof Literal ? this.expr.toSQL(dialect)
