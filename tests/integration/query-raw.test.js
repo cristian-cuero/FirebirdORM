@@ -150,11 +150,15 @@ describe('Integration - queryRaw (Consultas Nativas)', () => {
       });
 
       describe('Procedimientos Almacenados (SKIP: Limitación wire protocol)', () => {
+        // Omisión intencional: el driver aún no permite crear estos SP por el protocolo actual.
+        // eslint-disable-next-line jest/no-disabled-tests, jest/expect-expect
         test.skip('Debe ejecutar procedimiento almacenado simple (SELECT * FROM SP)', async () => {
           // SKIP: Crear SPs con punto y coma interno via wire protocol (node-firebird)
           // requiere manejo especial de bloques que no está implementado en el driver puro.
         });
 
+        // Omisión intencional por la misma limitación del driver.
+        // eslint-disable-next-line jest/no-disabled-tests, jest/expect-expect
         test.skip('Debe ejecutar procedimiento almacenado de acción (EXECUTE PROCEDURE)', async () => {
           // SKIP: Misma limitación.
         });
