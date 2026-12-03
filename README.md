@@ -4,7 +4,7 @@ ORM para Node.js inspirado en Sequelize y diseñado para trabajar con bases de d
 
 El objetivo es ofrecer una API cómoda para definir modelos, consultar datos, realizar operaciones CRUD, relacionar tablas y trabajar con transacciones, sin obligar a reescribir todo el SQL de una aplicación antigua.
 
-> **Estado del proyecto:** en desarrollo y estabilización. Esta documentación describe el uso previsto y las capacidades que se han trabajado en el repositorio; no significa que el paquete esté publicado ni que todas las funciones tengan el mismo nivel de validación en cada versión de Firebird.
+> **Versión:** 0.1.0. Primera versión pública prevista. La API está inspirada en Sequelize, pero no busca replicar todas sus funciones. Revisa las limitaciones y valida las operaciones en la versión de Firebird que utilice tu aplicación.
 
 ## ¿Para quién es?
 
@@ -30,22 +30,20 @@ Las pruebas de integración y la matriz de versiones deben consultarse antes de 
 
 ## Instalación
 
-El repositorio todavía está en preparación para su distribución como paquete npm. Mientras no exista una versión publicada y verificada en npm, no se debe asumir que `npm install firebird-orm` está disponible.
-
-Cuando se publique, la instalación será:
+Instala el paquete desde npm:
 
 ```bash
 npm install firebird-orm
 ```
 
-Para trabajar directamente con el código fuente del repositorio, clona el proyecto y sigue los scripts definidos en su `package.json`.
+Si la versión 0.1.0 aún no aparece en el registro, espera a que finalice su publicación o instala temporalmente desde el repositorio. Para desarrollar el ORM, clona el proyecto y sigue los scripts definidos en `package.json`.
 
 ## Primeros pasos
 
 ### 1. Crear una conexión
 
 ```javascript
-import { Sequelize } from './src/index.js';
+import { Sequelize } from 'firebird-orm';
 
 const sequelize = new Sequelize({
   host: '127.0.0.1',
@@ -67,7 +65,7 @@ La ruta de `database` es la ruta que el servidor Firebird puede resolver, no nec
 Un modelo representa una tabla. Cada propiedad del objeto de atributos representa una columna lógica que utilizará tu código JavaScript.
 
 ```javascript
-import { DataTypes } from './src/index.js';
+import { DataTypes } from 'firebird-orm';
 
 const Cliente = sequelize.define('Cliente', {
   id: {
@@ -166,7 +164,7 @@ Más detalles: [Definición de modelos y claves primarias](docs/API_REFERENCE.md
 ### 4. Consultar registros
 
 ```javascript
-import { Op } from './src/index.js';
+import { Op } from 'firebird-orm';
 
 const clientes = await Cliente.findAll({
   where: {
@@ -222,7 +220,7 @@ Los signos `?` son marcadores de valores. Los valores se pasan en el array `repl
 ### 7. Transacciones
 
 ```javascript
-import { Transaction } from './src/index.js';
+import { Transaction } from 'firebird-orm';
 
 const tx = await Transaction.start(sequelize);
 
