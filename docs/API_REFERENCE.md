@@ -44,7 +44,9 @@ const sequelize = new Sequelize({
   port: 3050,
   database: '/ruta/servidor/empresa.fdb',
   user: 'SYSDBA',
-  password: process.env.FIREBIRD_PASSWORD
+  password: process.env.FIREBIRD_PASSWORD,
+  // Usa NONE cuando la base heredada fue creada con CHARACTER SET NONE.
+  encoding: 'NONE'
 });
 ```
 
@@ -76,8 +78,11 @@ Cierra el pool cuando la aplicación termina. En un servidor web normalmente se 
 | `database` | Ruta de la base de datos vista desde el servidor. |
 | `user` | Usuario de Firebird. |
 | `password` | Contraseña. |
+| `encoding` | Charset de conexión que recibe `node-firebird`. Por defecto es `UTF-8`; para bases heredadas con `CHARACTER SET NONE`, configura `NONE`. También admite otros charsets soportados por `node-firebird`, como `WIN1252` o `ISO8859_1`. |
 | `pool` | Configuración del conjunto de conexiones. |
 | `logging` | Configuración de registro SQL, según el soporte de la versión instalada. |
+
+**Codificación:** `encoding` configura el charset del cliente Firebird, no modifica el charset ni los datos de la base. Si la base y sus columnas usan `CHARACTER SET NONE`, configura `encoding: 'NONE'` para evitar que el driver intente interpretar esos bytes como UTF-8. En ese modo, `node-firebird` trata los datos como bytes de un solo byte; esto es adecuado para datos heredados compatibles con Latin-1/Windows-1252 en el rango de caracteres usado. `NONE` no permite deducir cuál era la codificación histórica real: si hay caracteres fuera de ese rango, confirma primero cómo fueron escritos. Para bases UTF8 conserva `UTF-8`; para bases WIN1252 usa `WIN1252`.
 
 No guardes contraseñas en el repositorio. Usa variables de entorno o un gestor de secretos.
 
