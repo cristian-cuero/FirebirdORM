@@ -12,6 +12,7 @@ export class ConnectionManager {
    * @param {string} config.database
    * @param {string} config.user
    * @param {string} config.password
+   * @param {string} [config.encoding=UTF-8] - Charset de conexión de node-firebird (por ejemplo UTF-8, NONE o WIN1252)
    * @param {number} [config.max=10] - Tamaño máximo del pool de conexiones
    * @param {number} [config.min=0] - Tamaño mínimo del pool (reservado para futuras expansiones)
    * @param {boolean} [config.cacheStatements=true] - Habilitar cache de Prepared Statements
@@ -23,6 +24,7 @@ export class ConnectionManager {
       min: 0,
       cacheStatements: true,
       maxCacheSize: 100,
+      encoding: 'UTF-8',
       ...config
     };
     this.adapter = new NodeFirebirdAdapter(this.config);
