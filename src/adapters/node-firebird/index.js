@@ -35,6 +35,8 @@ export class NodeFirebirdAdapter extends IDriverAdapter {
       database: config.database,
       user: config.user,
       password: config.password,
+      // NONE permite leer/escribir datos heredados sin transliteración del servidor.
+      encoding: config.encoding || 'UTF-8',
     });
   }
 
