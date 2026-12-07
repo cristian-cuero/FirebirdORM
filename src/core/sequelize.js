@@ -13,6 +13,7 @@ export class Sequelize {
    * @param {string} config.database
    * @param {string} config.user
    * @param {string} config.password
+   * @param {string} [config.encoding=UTF-8] - Charset de conexión Firebird (UTF-8, NONE, WIN1252, etc.)
    * @param {number} [config.max=10] - Tamaño máximo del pool de conexiones
    * @param {boolean} [config.cacheStatements=true] - Habilitar cache de Prepared Statements
    * @param {number} [config.maxCacheSize=100] - Máximo statements cacheados por conexión
